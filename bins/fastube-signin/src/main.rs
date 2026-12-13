@@ -13,10 +13,17 @@ use tao::event_loop::{ControlFlow, EventLoop};
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
-const START_URL: &str = "https://music.youtube.com/";
 const POLL_EVERY: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// --spotify loads Spotify and watches for the sp_dc session cookie instead of SAPISID.
 fn main() {
+    let spotify = std::env::args().any(|a| a == "--spotify");
+    let start_url = if spotify {
+        "https://open.spotify.com/"
+    } else {
+        "https://music.youtube.com/"
+    };
+    let cookie_name = if spotify { "sp_dc" } else { "SAPISID" };
     let event_loop = EventLoop::new(); // panics when the display backend is unavailable
     let window = match WindowBuilder::new()
         .with_title("FasTUBE - Sign in to YouTube")
@@ -30,7 +37,7 @@ fn main() {
         }
     };
 
-    let webview = match WebViewBuilder::new().with_url(START_URL).build(&window) {
+    let webview = match WebViewBuilder::new().with_url(start_url).build(&window) {
         Ok(wv) => wv,
         Err(e) => {
             eprintln!("WebView2 unavailable (install the WebView2 runtime): {e}");
@@ -64,17 +71,17 @@ fn main() {
                     return;
                 }
                 next_poll = std::time::Instant::now() + POLL_EVERY;
-                let cookies = match webview.cookies_for_url(START_URL) {
+                let cookies = match webview.cookies_for_url(start_url) {
                     Ok(c) => c,
                     Err(e) => {
                         eprintln!("cookie read failed: {e}");
                         return;
                     }
                 };
-                let has_sapisid = cookies
+                let has_session = cookies
                     .iter()
-                    .any(|c| c.name().eq_ignore_ascii_case("SAPISID"));
-                if !has_sapisid {
+                    .any(|c| c.name().eq_ignore_ascii_case(cookie_name));
+                if !has_session {
                     return;
                 }
                 let header = cookies

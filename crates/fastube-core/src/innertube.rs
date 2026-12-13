@@ -44,6 +44,52 @@ fn post(name: &str, body: &serde_json::Value) -> Result<serde_json::Value, Strin
     }
 }
 
+/// Creates a PRIVATE playlist (needs a signed session); returns the playlist id.
+pub fn create_playlist(
+    title: &str,
+    description: &str,
+    video_ids: &[String],
+) -> Result<String, String> {
+    let body = serde_json::json!({
+        "title": title,
+        "description": description,
+        "privacyStatus": "PRIVATE",
+        "videoIds": video_ids,
+        "context": context(),
+    });
+    let value = post("playlist/create", &body)?;
+    value
+        .get("playlistId")
+        .and_then(|p| p.as_str())
+        .map(String::from)
+        .ok_or_else(|| "no playlistId in create response".into())
+}
+
+/// Adds video ids to a playlist; dedupe-skip means duplicates land only once.
+pub fn add_playlist_items(playlist_id: &str, video_ids: &[String]) -> Result<(), String> {
+    let id = playlist_id.strip_prefix("VL").unwrap_or(playlist_id);
+    let actions: Vec<serde_json::Value> = video_ids
+        .iter()
+        .map(|v| {
+            serde_json::json!({
+                "action": "ACTION_ADD_VIDEO",
+                "addedVideoId": v,
+                "dedupeOption": "DEDUPE_OPTION_SKIP",
+            })
+        })
+        .collect();
+    let body = serde_json::json!({
+        "playlistId": id,
+        "actions": actions,
+        "context": context(),
+    });
+    let value = post("browse/edit_playlist", &body)?;
+    match value.get("status").and_then(|s| s.as_str()) {
+        Some(s) if s.contains("SUCCEEDED") => Ok(()),
+        other => Err(format!("edit_playlist status: {other:?}")),
+    }
+}
+
 fn context() -> serde_json::Value {
     let cfg = ytcfg::get();
     serde_json::json!({

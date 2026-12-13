@@ -14,6 +14,7 @@ pub mod models;
 pub mod resolver;
 pub mod secrets;
 pub mod settings;
+pub mod spotify;
 pub mod ytcfg;
 pub mod ytdlp;
 

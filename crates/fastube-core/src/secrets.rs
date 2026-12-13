@@ -11,9 +11,10 @@ use windows::core::{HRESULT, PCWSTR, PWSTR};
 use zeroize::Zeroizing;
 
 pub const CRED_TARGET: &str = "FasTUBE/YouTubeCookies";
+pub const SPOTIFY_TARGET: &str = "FasTUBE/SpotifyCookie";
 
-fn target_wide() -> Vec<u16> {
-    CRED_TARGET.encode_utf16().chain(Some(0)).collect()
+fn target_wide(target: &str) -> Vec<u16> {
+    target.encode_utf16().chain(Some(0)).collect()
 }
 
 fn not_found(e: &windows::core::Error) -> bool {
@@ -22,13 +23,28 @@ fn not_found(e: &windows::core::Error) -> bool {
 
 /// Writes the cookie header over any previous value.
 pub fn store(cookie_header: &str) -> Result<(), String> {
-    let mut target = target_wide();
+    store_target(CRED_TARGET, cookie_header)
+}
+
+/// Returns the stored cookie header, or None when signed out.
+pub fn load() -> Result<Option<String>, String> {
+    load_target(CRED_TARGET)
+}
+
+/// Removes the stored session (sign out). Missing credential = already signed out.
+pub fn clear() -> Result<(), String> {
+    clear_target(CRED_TARGET)
+}
+
+/// Generic vault write (YouTube + Spotify sessions use separate targets).
+pub fn store_target(target: &str, cookie_header: &str) -> Result<(), String> {
+    let mut wide = target_wide(target);
     // Zeroized so the staging buffer is wiped on drop, not freed to reuse.
     let mut blob = Zeroizing::new(cookie_header.as_bytes().to_vec());
     let cred = CREDENTIALW {
         Flags: CRED_FLAGS(0),
         Type: CRED_TYPE_GENERIC,
-        TargetName: PWSTR::from_raw(target.as_mut_ptr()),
+        TargetName: PWSTR::from_raw(wide.as_mut_ptr()),
         Comment: PWSTR::null(),
         LastWritten: FILETIME::default(),
         CredentialBlobSize: blob.len() as u32,
@@ -42,13 +58,13 @@ pub fn store(cookie_header: &str) -> Result<(), String> {
     unsafe { CredWriteW(&cred, 0).map_err(|_| "credential store failed".to_string()) }
 }
 
-/// Returns the stored cookie header, or None when signed out.
-pub fn load() -> Result<Option<String>, String> {
-    let target = target_wide();
+/// Generic vault read.
+pub fn load_target(target: &str) -> Result<Option<String>, String> {
+    let wide = target_wide(target);
     let mut cred_ptr: *mut CREDENTIALW = std::ptr::null_mut();
     let result = unsafe {
         CredReadW(
-            PCWSTR(target.as_ptr()),
+            PCWSTR(wide.as_ptr()),
             CRED_TYPE_GENERIC,
             None,
             &mut cred_ptr,
@@ -70,11 +86,11 @@ pub fn load() -> Result<Option<String>, String> {
     }
 }
 
-/// Removes the stored session (sign out). Missing credential = already signed out.
-pub fn clear() -> Result<(), String> {
-    let target = target_wide();
+/// Generic vault delete.
+pub fn clear_target(target: &str) -> Result<(), String> {
+    let wide = target_wide(target);
     unsafe {
-        match CredDeleteW(PCWSTR(target.as_ptr()), CRED_TYPE_GENERIC, None) {
+        match CredDeleteW(PCWSTR(wide.as_ptr()), CRED_TYPE_GENERIC, None) {
             Ok(()) => Ok(()),
             Err(e) if not_found(&e) => Ok(()),
             Err(_) => Err("credential delete failed".to_string()),

@@ -113,6 +113,18 @@ pub struct AppView {
     pub download_tx: Option<Sender<DownloadJob>>,
     pub download_rx: Option<Receiver<DownloadEvent>>,
     pub downloads: Vec<fastube_core::downloads::DownloadEntry>,
+    // M7 Spotify import: transfer worker events + cancel handle + progress snapshot.
+    pub transfer_tx: Sender<fastube_core::spotify::TransferEvent>,
+    pub transfer_rx: Receiver<fastube_core::spotify::TransferEvent>,
+    pub transfer_handle_tx: Sender<fastube_core::spotify::TransferHandle>,
+    pub transfer_handle_rx: Receiver<fastube_core::spotify::TransferHandle>,
+    pub transfer_cancel: Option<fastube_core::spotify::TransferHandle>,
+    /// (index, total, matched, doubtful, not_found, current title)
+    pub transfer_progress: Option<(usize, usize, usize, usize, usize, String)>,
+    pub transfer_done: Option<String>,
+    pub spotify_signed_in: bool,
+    pub signin_is_spotify: bool,
+    pub spotify_link: Entity<InputState>,
     // M6 fullscreen: F toggles, Q animates the queue column in, Esc returns.
     pub fullscreen: bool,
     pub fs_queue: bool,
@@ -228,6 +240,14 @@ impl AppView {
             },
             _ => false,
         };
+        let spotify_signed_in =
+            fastube_core::secrets::load_target(fastube_core::secrets::SPOTIFY_TARGET)
+                .map(|c| c.is_some())
+                .unwrap_or(false);
+        let (transfer_tx, transfer_rx) = std::sync::mpsc::channel();
+        let (transfer_handle_tx, transfer_handle_rx) = std::sync::mpsc::channel();
+        let spotify_link =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Paste a Spotify playlist link"));
         let mut view = Self {
             history: vec![Route::Home],
             hist_pos: 0,
@@ -271,6 +291,16 @@ impl AppView {
             download_tx: Some(download_tx),
             download_rx: Some(download_rx),
             downloads: fastube_core::downloads::load_index(),
+            transfer_tx,
+            transfer_rx,
+            transfer_handle_tx,
+            transfer_handle_rx,
+            transfer_cancel: None,
+            transfer_progress: None,
+            transfer_done: None,
+            spotify_signed_in,
+            signin_is_spotify: false,
+            spotify_link,
             fullscreen: false,
             fs_queue: false,
             playlist_loading: false,
@@ -718,6 +748,11 @@ impl AppView {
     /// Spawns the WebView2 sign-in child; its stdout cookie line lands in the vault
     /// on the worker thread and comes back as a SigninEvent.
     pub fn start_signin(&mut self) {
+        self.start_signin_flow(false);
+    }
+
+    /// One flow for both sign-ins: --spotify swaps the URL, cookie name and vault target.
+    pub(crate) fn start_signin_flow(&mut self, spotify: bool) {
         let Some(signin_tx) = self.signin_tx.clone() else {
             return;
         };
@@ -729,12 +764,19 @@ impl AppView {
             return;
         };
         self.toast("Opening the sign-in window...");
+        self.signin_is_spotify = spotify;
+        let args: Vec<String> = if spotify {
+            vec!["--spotify".into()]
+        } else {
+            Vec::new()
+        };
         std::thread::Builder::new()
             .name("fastube-signin-run".into())
             .spawn(move || {
                 use std::io::{BufRead, BufReader};
                 use std::process::{Command, Stdio};
                 let mut child = match Command::new(&exe)
+                    .args(&args)
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
                     .spawn()
@@ -757,12 +799,22 @@ impl AppView {
                                 v.get("cookie").and_then(|c| c.as_str()).map(String::from)
                             }) {
                             Some(header) => {
-                                fastube_core::innertube::set_session(
-                                    fastube_core::Auth::from_cookie_header(&header),
-                                );
-                                match fastube_core::secrets::store(&header) {
-                                    Ok(()) => Ok(true),
-                                    Err(e) => Err(e),
+                                if spotify {
+                                    match fastube_core::secrets::store_target(
+                                        fastube_core::secrets::SPOTIFY_TARGET,
+                                        &header,
+                                    ) {
+                                        Ok(()) => Ok(true),
+                                        Err(e) => Err(e),
+                                    }
+                                } else {
+                                    fastube_core::innertube::set_session(
+                                        fastube_core::Auth::from_cookie_header(&header),
+                                    );
+                                    match fastube_core::secrets::store(&header) {
+                                        Ok(()) => Ok(true),
+                                        Err(e) => Err(e),
+                                    }
                                 }
                             }
                             None => Err("no cookie in helper output".to_string()),
@@ -775,6 +827,90 @@ impl AppView {
                 let _ = signin_tx.send(outcome);
             })
             .ok();
+    }
+
+    /// Starts a Spotify playlist import on a worker thread.
+    pub fn start_transfer(&mut self, link: String) {
+        if self.transfer_cancel.is_some() {
+            self.toast("A transfer is already running");
+            return;
+        }
+        let sp_dc = match fastube_core::secrets::load_target(fastube_core::secrets::SPOTIFY_TARGET)
+        {
+            Ok(Some(header)) => match fastube_core::auth::cookie_value(&header, "sp_dc") {
+                Some(v) => v,
+                None => {
+                    self.toast("Sign in to Spotify first");
+                    return;
+                }
+            },
+            _ => {
+                self.toast("Sign in to Spotify first");
+                return;
+            }
+        };
+        let events = self.transfer_tx.clone();
+        let handle_tx = self.transfer_handle_tx.clone();
+        self.transfer_done = None;
+        self.transfer_progress = Some((0, 0, 0, 0, 0, "Fetching playlist...".into()));
+        std::thread::Builder::new()
+            .name("fastube-transfer-start".into())
+            .spawn(
+                move || match fastube_core::spotify::fetch_playlist(&link, &sp_dc) {
+                    Ok(playlist) => {
+                        let handle = fastube_core::spotify::run_transfer(playlist, "", events);
+                        handle_tx.send(handle).ok();
+                    }
+                    Err(e) => {
+                        let _ = events.send(fastube_core::spotify::TransferEvent::Failed(e));
+                    }
+                },
+            )
+            .ok();
+    }
+
+    pub fn cancel_transfer(&mut self) {
+        if let Some(handle) = self.transfer_cancel.take() {
+            handle
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.toast("Cancelling transfer...");
+        }
+    }
+
+    /// Drains transfer progress + the worker's cancel handle into render state.
+    fn drain_transfer_events(&mut self) {
+        let mut events = Vec::new();
+        while let Ok(ev) = self.transfer_rx.try_recv() {
+            events.push(ev);
+        }
+        for ev in events {
+            match ev {
+                fastube_core::spotify::TransferEvent::Progress(i, total, m, d, n, current) => {
+                    self.transfer_progress = Some((i, total, m, d, n, current));
+                }
+                fastube_core::spotify::TransferEvent::Doubtful(track, best) => {
+                    eprintln!("transfer doubtful: {track} (best: {best})");
+                }
+                fastube_core::spotify::TransferEvent::Done(id, name) => {
+                    self.transfer_done = Some(format!("{name} (id {id})"));
+                    self.transfer_progress = None;
+                    self.transfer_cancel = None;
+                    self.toast(format!("Imported playlist: {name}"));
+                }
+                fastube_core::spotify::TransferEvent::Failed(e) => {
+                    self.transfer_progress = None;
+                    self.transfer_cancel = None;
+                    self.toast(format!("Transfer failed: {e}"));
+                }
+            }
+        }
+        // The worker hands the cancel handle back once run_transfer has spawned.
+        if self.transfer_cancel.is_none()
+            && let Ok(handle) = self.transfer_handle_rx.try_recv()
+        {
+            self.transfer_cancel = Some(handle);
+        }
     }
 
     /// Removes the stored session everywhere.
@@ -1500,6 +1636,7 @@ impl Render for AppView {
         self.drain_library_events();
         self.drain_lyrics_events();
         self.drain_download_events();
+        self.drain_transfer_events();
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();

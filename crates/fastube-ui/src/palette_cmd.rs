@@ -275,7 +275,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme();
-        let tabs = ["Account", "Playback", "Sound", "Appearance"];
+        let tabs = ["Account", "Playback", "Sound", "Appearance", "Connections"];
         let tab = self.settings_tab.min(tabs.len() - 1);
         div()
             .id("set-ov")
@@ -354,6 +354,7 @@ impl AppView {
                             .flex_col()
                             .gap(px(12.))
                             .child(match tab {
+                                4 => self.connections_settings(cx).into_any_element(),
                                 3 => self.appearance_settings(cx).into_any_element(),
                                 2 => self.sound_settings(cx).into_any_element(),
                                 1 => self.playback_settings(cx).into_any_element(),
@@ -716,6 +717,209 @@ impl AppView {
                             }))
                             .child(if signed_in { "Sign out" } else { "Sign in with Google" }),
                     ),
+            )
+    }
+
+    /// Connections tab: Spotify session + playlist import (M7).
+    fn connections_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let spotify_in = self.spotify_signed_in;
+        let running = self.transfer_progress.is_some();
+        let progress = self.transfer_progress.clone();
+        let done = self.transfer_done.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child("Settings > Connections"),
+            )
+            // Spotify session row
+            .child(
+                div()
+                    .rounded(px(12.))
+                    .bg(t.raised())
+                    .border_1()
+                    .border_color(t.line())
+                    .p(px(14.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div().flex_1().min_w_0().flex().flex_col()
+                            .child(div().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(t.fg()).child(
+                                if spotify_in { "Spotify: session saved" } else { "Spotify" },
+                            ))
+                            .child(div().text_size(px(11.5)).text_color(t.fg3()).child(
+                                "A sign-in window opens in a separate browser view; the sp_dc cookie goes into Windows Credential Manager and is used only to read your playlists here.",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("spotify-signin")
+                            .cursor_pointer()
+                            .px(px(14.))
+                            .py(px(7.))
+                            .rounded(px(16.))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(spotify_in, |s| {
+                                s.bg(t.surface()).border_1().border_color(t.line()).text_color(t.fg2())
+                            })
+                            .when(!spotify_in, |s| {
+                                s.bg(t.accent_a()).text_color(rgb(0x101014))
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.start_signin_flow(true);
+                                cx.notify();
+                            }))
+                            .child(if spotify_in { "Reconnect" } else { "Sign in to Spotify" }),
+                    ),
+            )
+            // import row
+            .child(
+                div()
+                    .rounded(px(12.))
+                    .bg(t.raised())
+                    .border_1()
+                    .border_color(t.line())
+                    .p(px(14.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .child("Transfer a Spotify playlist"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(34.))
+                                    .rounded(px(17.))
+                                    .bg(t.surface())
+                                    .border_1()
+                                    .border_color(t.line())
+                                    .flex()
+                                    .items_center()
+                                    .px(px(12.))
+                                    .child(
+                                        gpui_kit::component::input::Input::new(&self.spotify_link)
+                                            .h_full()
+                                            .flex_1(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("transfer-start")
+                                    .cursor_pointer()
+                                    .px(px(16.))
+                                    .py(px(8.))
+                                    .rounded(px(18.))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .when(running, |s| {
+                                        s.bg(t.surface()).border_1().border_color(t.line()).text_color(t.fg3())
+                                    })
+                                    .when(!running, |s| {
+                                        s.bg(t.accent_a()).text_color(rgb(0x101014))
+                                    })
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.transfer_progress.is_none() {
+                                            let link =
+                                                this.spotify_link.read(cx).value().trim().to_string();
+                                            if link.is_empty() {
+                                                this.toast("Paste a playlist link first");
+                                            } else {
+                                                this.start_transfer(link);
+                                            }
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(if running { "Running..." } else { "Start transfer" }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.fg3())
+                            .child("Confident matches transfer; doubtful ones are skipped and reported. The playlist is created private."),
+                    )
+                    .when_some(progress, |el, (i, total, m, d, n, current)| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(t.fg2())
+                                        .child(format!(
+                                            "{}/{} - searched   {m} matched   {d} doubtful   {n} not found",
+                                            if total > 0 { i + 1 } else { 0 },
+                                            total
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .h(px(5.))
+                                        .rounded(px(3.))
+                                        .bg(rgba(0xFFFFFF22))
+                                        .relative()
+                                        .child(
+                                            div()
+                                                .h_full()
+                                                .rounded(px(3.))
+                                                .bg(t.accent_a())
+                                                .w(relative(if total > 0 {
+                                                    ((i + 1) as f32 / total as f32).min(1.0)
+                                                } else {
+                                                    0.0
+                                                })),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(t.fg3())
+                                        .truncate()
+                                        .child(format!("Now: {current}")),
+                                )
+                                .child(
+                                    div()
+                                        .id("transfer-cancel")
+                                        .cursor_pointer()
+                                        .text_size(px(12.))
+                                        .text_color(t.fg2())
+                                        .hover(move |s| s.text_color(t.fg()))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.cancel_transfer();
+                                            cx.notify();
+                                        }))
+                                        .child("Cancel"),
+                                ),
+                        )
+                    })
+                    .when_some(done, |el, done_text| {
+                        el.child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(t.fg2())
+                                .child(format!("Imported: {done_text}")),
+                        )
+                    }),
             )
     }
 
