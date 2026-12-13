@@ -22,6 +22,47 @@ pub fn fmt_secs(s: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// Brand mark drawn from GPUI primitives: GPUI's svg stack masks everything to ONE color, so
+/// the multi-color logo cannot be an svg. Two purple circles + white pill + white triangle.
+pub fn logo_mark(size: f32) -> impl IntoElement {
+    let pill_w = size * 0.56;
+    let pill_h = size * 0.36;
+    let tri_w = size * 0.20;
+    div()
+        .relative()
+        .size(px(size))
+        .child(div().absolute().inset_0().rounded_full().bg(rgb(0x3B0F6B)))
+        .child(
+            div()
+                .absolute()
+                .top(px(size * 0.11))
+                .left(px(size * 0.11))
+                .size(px(size * 0.78))
+                .rounded_full()
+                .bg(rgb(0x8B3FE8)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px((size - pill_h) / 2.0))
+                .left(px((size - pill_w) / 2.0))
+                .w(px(pill_w))
+                .h(px(pill_h))
+                .rounded_full()
+                .border_2()
+                .border_color(rgb(0xFFFFFF))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path(SharedString::from("icons/tri-down.svg"))
+                        .size(px(tri_w))
+                        .text_color(rgb(0xFFFFFF)),
+                ),
+        )
+}
+
 impl AppView {
     // ---------- sidebar: ONE gradient from the header row to the player bar ----------
 
@@ -170,12 +211,7 @@ impl AppView {
                     }))
                     .child(ic("menu", 18., rgba(0xFFFFFFFF))),
             )
-            .child(
-                svg()
-                    .path(SharedString::from("logo.svg"))
-                    .size(px(30.))
-                    .text_color(rgba(0xFFFFFFFF)),
-            )
+            .child(logo_mark(30.))
             .when(!self.folded, |s| {
                 s.child(
                     div()
@@ -524,42 +560,53 @@ impl AppView {
             .child(
                 div()
                     .h_full()
+                    .w_full()
                     .px(px(16.))
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(12.))
+                    // left zone: cover + title/artist, then the small buttons to the RIGHT
+                    // of the text; flex_1 so the center zone sits at true width middle.
                     .child(
                         div()
-                            .size(px(54.))
-                            .flex_none()
-                            .rounded(px(8.))
-                            .bg(rgb(0x0F3B52)),
-                    )
-                    .child(
-                        div()
+                            .flex_1()
                             .min_w_0()
                             .flex()
-                            .flex_col()
+                            .items_center()
+                            .gap(px(12.))
                             .child(
                                 div()
-                                    .text_size(px(14.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .truncate()
-                                    .child(NOW_PLAYING.0),
+                                    .size(px(54.))
+                                    .flex_none()
+                                    .rounded(px(8.))
+                                    .bg(rgb(0x0F3B52)),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
-                                    .text_color(rgba(0xFFFFFF9E))
-                                    .truncate()
-                                    .child(NOW_PLAYING.1),
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_size(px(14.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .truncate()
+                                            .child(NOW_PLAYING.0),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(rgba(0xFFFFFF9E))
+                                            .truncate()
+                                            .child(NOW_PLAYING.1),
+                                    ),
                             )
                             .child(
                                 div()
+                                    .flex_none()
                                     .flex()
                                     .gap(px(4.))
-                                    .mt(px(4.))
                                     .child(self.pbtn_small(
                                         "pb-listplus",
                                         "list-plus",
@@ -580,8 +627,10 @@ impl AppView {
                                     )),
                             ),
                     )
+                    // center zone: the five transport controls, play at true width middle
                     .child(
                         div()
+                            .flex_none()
                             .flex()
                             .items_center()
                             .gap(px(10.))
@@ -639,10 +688,13 @@ impl AppView {
                                 }),
                             )),
                     )
+                    // right zone: time, mute, volume, devices/lyrics/queue/fullscreen
                     .child(
                         div()
-                            .ml_auto()
+                            .flex_1()
+                            .min_w_0()
                             .flex()
+                            .justify_end()
                             .items_center()
                             .gap(px(8.))
                             .child(
