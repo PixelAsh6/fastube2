@@ -3,8 +3,6 @@
 // two EJS/InnerTube failures in this session. HTTPS opus 251 needs a PO token (research
 // 2026-12-13) and is deliberately out of scope until we ship a token provider.
 
-use std::path::PathBuf;
-
 use crate::ejs::{Challenges, Solver};
 use crate::http;
 use crate::innertube;
