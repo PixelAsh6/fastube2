@@ -43,6 +43,11 @@ pub enum Frame {
         t1: f64,
         t2: f64,
     },
+    /// Guest announces itself (id is client-chosen; the host dedupes).
+    Join {
+        id: String,
+        name: String,
+    },
     /// Full state push from the host (periodic + on change).
     Snapshot {
         playing: bool,
@@ -51,6 +56,8 @@ pub enum Frame {
         title: String,
         artist: String,
         queue: Vec<QueueEntry>,
+        /// Member display names, host first.
+        members: Vec<String>,
     },
 }
 
@@ -143,6 +150,7 @@ mod tests {
                     title: "T".into(),
                     artist: "A".into(),
                 }],
+                members: vec!["host".into(), "phone".into()],
             },
         ];
         for f in frames {

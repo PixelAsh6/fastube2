@@ -237,11 +237,13 @@ input[type=range]{flex:1}
 <div id="q"></div>
 <script>
 const token = location.hash.slice(1);
+const myId = Math.random().toString(36).slice(2, 10);
+const myName = "Phone";
 const ws = new WebSocket(`ws://${location.host}/ws?token=${token}`);
 let playing = false, pos = 0, dur = 1, seeking = false;
 const $ = id => document.getElementById(id);
 const send = f => ws.readyState === 1 && ws.send(JSON.stringify(f));
-ws.onopen = () => send({t:"Ping", v:{nonce:1, t1:0}});
+ws.onopen = () => { send({t:"Join", v:{id: myId, name: myName}}); send({t:"Ping", v:{nonce:1, t1:0}}); };
 ws.onmessage = ev => {
   const f = JSON.parse(ev.data); const v = f.v ?? {};
   if (f.t === "Snapshot") {
@@ -251,6 +253,7 @@ ws.onmessage = ev => {
     $("pp").innerHTML = playing ? "&#10074;&#10074;" : "&#9654;";
     if (!seeking) $("seek").value = Math.round(pos / dur * 1000);
     $("q").innerHTML = (v.queue || []).map(e => `<div>${e.title} - ${e.artist}</div>`).join("");
+    document.title = `(${(v.members || []).length}) FasTUBE remote`;
   }
 };
 ws.onclose = () => { $("now").textContent = "Disconnected"; };

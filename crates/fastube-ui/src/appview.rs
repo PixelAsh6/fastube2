@@ -938,8 +938,10 @@ impl AppView {
                 fastube_proto::Frame::QueueAdd { video_id, .. } => {
                     self.play_url(video_id);
                 }
-                fastube_proto::Frame::Ping { .. } | fastube_proto::Frame::Pong { .. } => {}
-                fastube_proto::Frame::Snapshot { .. } => {}
+                fastube_proto::Frame::Ping { .. }
+                | fastube_proto::Frame::Pong { .. }
+                | fastube_proto::Frame::Join { .. }
+                | fastube_proto::Frame::Snapshot { .. } => {}
             }
         }
         let due = self
@@ -965,6 +967,15 @@ impl AppView {
                 })
                 .collect();
             if let Some(handle) = self.remote.as_ref() {
+                let members = vec!["This PC".to_string()]
+                    .into_iter()
+                    .chain(
+                        self.party_room_code
+                            .clone()
+                            .into_iter()
+                            .map(|_| "guest".to_string()),
+                    )
+                    .collect();
                 let _ = handle.snapshots.send(fastube_proto::Frame::Snapshot {
                     playing: self.audio_playing(),
                     position_secs: pos,
@@ -972,6 +983,7 @@ impl AppView {
                     title,
                     artist,
                     queue,
+                    members,
                 });
             }
             self.remote_snapshot_last = Some(Instant::now());

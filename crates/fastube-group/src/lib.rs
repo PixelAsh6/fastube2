@@ -78,6 +78,7 @@ impl RoomState {
             title,
             artist,
             queue,
+            ..
         } = snapshot
         {
             Some(RoomState {
@@ -310,6 +311,7 @@ mod tests {
             title: "s".into(),
             artist: "a".into(),
             queue: vec![],
+            members: vec![],
         };
         let mut guest = RoomState::guest_from(&snap).unwrap();
         guest.position_secs = 10.2;
