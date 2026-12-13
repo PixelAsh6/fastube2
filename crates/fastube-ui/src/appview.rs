@@ -20,6 +20,9 @@ pub type ResolveEvent = Result<fastube_core::StreamInfo, String>;
 pub type CoverEvent = (String, Vec<u8>);
 pub type SearchHit = (fastube_core::TrackMeta, Option<Vec<u8>>);
 pub type SearchEvent = Result<Vec<SearchHit>, String>;
+pub type FeedItem = (fastube_core::TrackMeta, Option<Vec<u8>>);
+pub type FeedSection = (String, Vec<FeedItem>);
+pub type FeedEvent = Result<Vec<FeedSection>, String>;
 
 /// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
 pub struct ResolveChannels {
@@ -27,6 +30,7 @@ pub struct ResolveChannels {
     pub resolve: (Sender<ResolveEvent>, Receiver<ResolveEvent>),
     pub covers: (Sender<CoverEvent>, Receiver<CoverEvent>),
     pub search: (Sender<SearchEvent>, Receiver<SearchEvent>),
+    pub feed: (Sender<FeedEvent>, Receiver<FeedEvent>),
 }
 
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
@@ -63,6 +67,9 @@ pub struct AppView {
     pub search_tx: Option<Sender<SearchEvent>>,
     pub search_rx: Option<Receiver<SearchEvent>>,
     pub search_results: Option<Vec<SearchHit>>,
+    pub feed_tx: Option<Sender<FeedEvent>>,
+    pub feed_rx: Option<Receiver<FeedEvent>>,
+    pub home_feed: Option<Vec<FeedSection>>,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -121,6 +128,7 @@ impl AppView {
             resolve: (resolve_tx, resolve_rx),
             covers: (cover_tx, cover_rx),
             search: (search_tx, search_rx),
+            feed: (feed_tx, feed_rx),
         } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -158,7 +166,7 @@ impl AppView {
         } else {
             None
         };
-        let view = Self {
+        let mut view = Self {
             history: vec![Route::Home],
             hist_pos: 0,
             mode: ThemeMode::Dark,
@@ -179,6 +187,9 @@ impl AppView {
             search_tx: Some(search_tx),
             search_rx: Some(search_rx),
             search_results: None,
+            feed_tx: Some(feed_tx),
+            feed_rx: Some(feed_rx),
+            home_feed: None,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
             smtc_timeline_last: None,
@@ -207,6 +218,8 @@ impl AppView {
             pal_input,
             focus,
         };
+        // Anonymous home feed kick-off; results arrive on the feed channel.
+        view.fetch_home_feed();
         // M2 golden path: --file <path-or-folder> opens the first track immediately.
         if let Some(eng) = view.audio.as_ref()
             && let Some(first) = first_track
@@ -369,6 +382,76 @@ impl AppView {
                 },
             )
             .ok();
+    }
+
+    /// Anonymous home feed: fetched once at startup, covers for the first items included.
+    pub fn fetch_home_feed(&mut self) {
+        let Some(feed_tx) = self.feed_tx.clone() else {
+            return;
+        };
+        std::thread::Builder::new()
+            .name("fastube-feed".into())
+            .spawn(move || match fastube_core::innertube::browse_home() {
+                Ok(sections) => {
+                    let mut cover_budget = 15usize;
+                    let out: Vec<FeedSection> = sections
+                        .into_iter()
+                        .map(|section| {
+                            let items: Vec<FeedItem> = section
+                                .items
+                                .into_iter()
+                                .take(10)
+                                .map(|meta| {
+                                    let bytes = if cover_budget > 0 {
+                                        meta.cover_url
+                                            .as_deref()
+                                            .and_then(fastube_core::images::fetch_cover)
+                                    } else {
+                                        None
+                                    };
+                                    if bytes.is_some() {
+                                        cover_budget -= 1;
+                                    }
+                                    (meta, bytes)
+                                })
+                                .collect();
+                            (section.title, items)
+                        })
+                        .collect();
+                    feed_tx.send(Ok(out)).ok();
+                }
+                Err(e) => {
+                    feed_tx.send(Err(e)).ok();
+                }
+            })
+            .ok();
+    }
+
+    /// Drains the home feed into render state.
+    fn drain_feed_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.feed_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(sections) => {
+                    for (_, items) in &sections {
+                        for (meta, bytes) in items {
+                            if let (Some(url), Some(bytes)) = (meta.cover_url.as_deref(), bytes) {
+                                self.art.store_url_bytes(url, bytes);
+                            }
+                        }
+                    }
+                    self.home_feed = Some(sections);
+                }
+                Err(e) => {
+                    eprintln!("home feed unavailable: {e}");
+                }
+            }
+        }
     }
 
     /// Drains search results into the state the Search route renders.
@@ -839,6 +922,7 @@ impl Render for AppView {
             self.drain_audio_events();
             self.drain_resolve_events();
             self.drain_search_events();
+            self.drain_feed_events();
             self.drain_smtc_buttons();
             self.push_smtc_state();
         }

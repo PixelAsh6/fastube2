@@ -207,10 +207,123 @@ impl AppView {
                         .collect::<Vec<_>>(),
                 ),
             )
-            .child(self.section_title("All time most listened"))
-            .child(self.local_tile_row(0, 5, cx))
-            .child(self.section_title("Discover mix"))
-            .child(self.local_tile_row(5, 10, cx))
+            .child(match self.home_feed.as_ref() {
+                Some(sections) if !sections.is_empty() => self.feed_sections(cx).into_any_element(),
+                _ => div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(self.section_title("All time most listened"))
+                    .child(self.local_tile_row(0, 5, cx))
+                    .child(self.section_title("Discover mix"))
+                    .child(self.local_tile_row(5, 10, cx))
+                    .into_any_element(),
+            })
+    }
+
+    /// Real home feed: one wrapped tile row per carousel section from WEB_REMIX.
+    fn feed_sections(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let sections = self.home_feed.clone().unwrap_or_default();
+        let mut rows = Vec::new();
+        for (title, items) in &sections {
+            rows.push(self.feed_section_row(title, items, cx));
+        }
+        div().flex().flex_col().gap(px(14.)).children(rows)
+    }
+
+    fn feed_section_row(
+        &self,
+        title: &str,
+        items: &[crate::appview::FeedItem],
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let mut tiles = Vec::new();
+        for (i, (meta, _)) in items.iter().enumerate() {
+            tiles.push(self.feed_tile(meta, i, cx));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(self.section_title_box(title))
+            .child(div().flex().flex_wrap().gap(px(12.)).children(tiles))
+    }
+
+    fn feed_tile(
+        &self,
+        meta: &fastube_core::TrackMeta,
+        i: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        let id = meta.id.clone();
+        let pid = meta.playlist_id.clone();
+        let title = meta.title.clone();
+        let artist = meta.artist.clone();
+        let art = meta
+            .cover_url
+            .as_deref()
+            .and_then(|u| self.art.get_by_key(u));
+        let on = cx.listener(move |this, _, _, cx| {
+            if let Some(pid) = &pid {
+                this.toast(format!("Playlist pages land later this milestone ({pid})"));
+            } else if id.is_empty() {
+                this.toast("Not playable");
+            } else {
+                this.play_url(id.clone());
+            }
+            cx.notify();
+        });
+        div()
+            .id(gpui::ElementId::NamedInteger("feed".into(), i as u64))
+            .cursor_pointer()
+            .w(px(180.))
+            .rounded(px(10.))
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .hover(move |s| s.bg(rgba(0xFFFFFF14)))
+            .on_click(on)
+            .child(match art {
+                Some(img) => gpui::img(crate::art::source(img))
+                    .w_full()
+                    .aspect_ratio(1.0)
+                    .rounded(px(8.))
+                    .overflow_hidden()
+                    .into_any_element(),
+                None => div()
+                    .w_full()
+                    .aspect_ratio(1.0)
+                    .rounded(px(8.))
+                    .bg(rgb(0x0F3B52))
+                    .into_any_element(),
+            })
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.fg())
+                    .truncate()
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(t.fg2())
+                    .truncate()
+                    .child(artist),
+            )
+    }
+
+    fn section_title_box(&self, label: &str) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .font_family("Figtree")
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(20.))
+            .text_color(t.fg())
+            .child(label.to_string())
     }
 
     /// One row of 5 tiles built from the local --file playlist (real names + embedded art).
