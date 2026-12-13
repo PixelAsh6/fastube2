@@ -90,6 +90,104 @@ pub fn browse_home() -> Result<Vec<crate::models::HomeSection>, String> {
     Ok(parse_home(&value))
 }
 
+/// A playlist/album page (MPREbpf... / VL... ids work anonymously).
+pub fn browse_playlist(playlist_id: &str) -> Result<crate::models::PlaylistPage, String> {
+    let body = serde_json::json!({
+        "browseId": playlist_id,
+        "context": context(),
+    });
+    let value = http::post_json(&endpoint("browse"), &body)?;
+    Ok(parse_playlist(playlist_id, &value))
+}
+
+fn parse_playlist(id: &str, value: &serde_json::Value) -> crate::models::PlaylistPage {
+    use crate::models::{PlaylistPage, TrackMeta};
+    let mut page = PlaylistPage {
+        id: id.to_string(),
+        ..PlaylistPage::default()
+    };
+    // Header sits in musicDetailHeaderRenderer (playlists) or
+    // musicResponsiveHeaderRenderer (albums); location shifts, so find by key.
+    if let Some(header) = find_renderer(value, "musicDetailHeaderRenderer")
+        .or_else(|| find_renderer(value, "musicResponsiveHeaderRenderer"))
+    {
+        page.title = header.get("title").and_then(runs_text).unwrap_or_default();
+        page.subtitle = header
+            .get("subtitle")
+            .and_then(runs_text)
+            .unwrap_or_default();
+        page.cover = first_thumbnails(header);
+    }
+    let Some(shelf) = find_renderer(value, "musicPlaylistShelfRenderer") else {
+        return page;
+    };
+    for row in shelf
+        .get("contents")
+        .and_then(|c| c.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let Some(item) = row.get("musicResponsiveListItemRenderer") else {
+            continue;
+        };
+        let Some(video_id) = item
+            .pointer("/playlistItemData/videoId")
+            .or_else(|| {
+                item.pointer(
+                    "/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId",
+                )
+            })
+            .and_then(|v| v.as_str())
+            .map(String::from)
+        else {
+            continue;
+        };
+        let title = item
+            .pointer("/flexColumns/0/musicResponsiveListItemFlexColumnRenderer/text")
+            .and_then(runs_text)
+            .unwrap_or_default();
+        // Column 1 is "artist • album • year"; artist leads.
+        let artist = item
+            .pointer("/flexColumns/1/musicResponsiveListItemFlexColumnRenderer/text")
+            .and_then(runs_text)
+            .map(|t| t.split(" • ").next().unwrap_or(&t).trim().to_string())
+            .unwrap_or_default();
+        let duration = parse_duration_secs(item);
+        let cover = first_thumbnails(item);
+        page.tracks.push(TrackMeta {
+            id: video_id,
+            title,
+            artist,
+            duration_secs: duration,
+            cover_url: cover,
+            playlist_id: None,
+        });
+    }
+    page
+}
+
+/// Depth-first search for the first object under `key` anywhere in the response
+/// (header/shelf locations vary across browse targets).
+fn find_renderer<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    if let Some(obj) = value.as_object() {
+        if let Some(found) = obj.get(key) {
+            return Some(found);
+        }
+        for child in obj.values() {
+            if let Some(found) = find_renderer(child, key) {
+                return Some(found);
+            }
+        }
+    } else if let Some(arr) = value.as_array() {
+        for child in arr {
+            if let Some(found) = find_renderer(child, key) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 fn parse_home(value: &serde_json::Value) -> Vec<crate::models::HomeSection> {
     use crate::models::{HomeSection, TrackMeta};
     let mut sections = Vec::new();
@@ -324,5 +422,78 @@ mod tests {
     fn runs_text_joins() {
         let node = serde_json::json!({"runs": [{"text": "Medu"}, {"text": "sa"}]});
         assert_eq!(runs_text(&node).as_deref(), Some("Medusa"));
+    }
+
+    #[test]
+    fn parses_playlist_page_fixture() {
+        let value = serde_json::json!({
+            "contents": {
+                "singleColumnBrowseResultsRenderer": {
+                    "tabs": [{
+                        "tabRenderer": {
+                            "content": {
+                                "sectionListRenderer": {
+                                    "contents": [{
+                                        "musicDetailHeaderRenderer": {
+                                            "title": {"runs": [{"text": "Ash Mix"}]},
+                                            "subtitle": {"runs": [
+                                                {"text": "PixelAsh"}, {"text": " - 2 songs"}
+                                            ]},
+                                            "thumbnail": {
+                                                "musicThumbnailRenderer": {
+                                                    "thumbnail": {
+                                                        "thumbnails": [{"url": "//lh3.example.com/a.jpg"}]
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }, {
+                                        "musicPlaylistShelfRenderer": {
+                                            "contents": [{
+                                                "musicResponsiveListItemRenderer": {
+                                                    "playlistItemData": {"videoId": "abc123"},
+                                                    "flexColumns": [
+                                                        {"musicResponsiveListItemFlexColumnRenderer":
+                                                            {"text": {"runs": [{"text": "Song One"}]}}},
+                                                        {"musicResponsiveListItemFlexColumnRenderer":
+                                                            {"text": {"runs": [{"text": "Artist X • Album Y • 2024"}]}}}
+                                                    ],
+                                                    "fixedColumns": [
+                                                        {"musicResponsiveListItemFlexColumnRenderer":
+                                                            {"text": {"runs": [{"text": "3:45"}]}}}
+                                                    ]
+                                                }
+                                            }, {
+                                                "musicResponsiveListItemRenderer": {
+                                                    "flexColumns": []
+                                                }
+                                            }]
+                                        }
+                                    }]
+                                }
+                            }
+                        }
+                    }]
+                }
+            }
+        });
+        let page = parse_playlist("VLtest123", &value);
+        assert_eq!(page.id, "VLtest123");
+        assert_eq!(page.title, "Ash Mix");
+        assert_eq!(page.subtitle, "PixelAsh - 2 songs");
+        assert_eq!(page.cover.as_deref(), Some("https://lh3.example.com/a.jpg"));
+        assert_eq!(page.tracks.len(), 1);
+        let tr = &page.tracks[0];
+        assert_eq!(tr.id, "abc123");
+        assert_eq!(tr.title, "Song One");
+        assert_eq!(tr.artist, "Artist X");
+        assert!((tr.duration_secs.unwrap() - 225.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn find_renderer_searches_nested() {
+        let v = serde_json::json!({"a": [{"b": {"musicPlaylistShelfRenderer": {"x": 1}}}]});
+        assert!(find_renderer(&v, "musicPlaylistShelfRenderer").is_some());
+        assert!(find_renderer(&v, "musicNothingRenderer").is_none());
     }
 }

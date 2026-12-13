@@ -2,12 +2,13 @@
 
 use std::time::Instant;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Route {
     Home,
     Explore,
     Library,
-    Playlist,
+    /// The browse id (MPREbpf... / VL...) carried into the playlist page.
+    Playlist(String),
     Search,
 }
 
@@ -66,36 +67,7 @@ pub struct Toast {
     pub at: Instant,
 }
 
-// ---------- fixtures (wireframe data; the real catalog lands in M3/M4) ----------
-
-#[derive(Clone)]
-pub struct Track {
-    pub title: &'static str,
-    pub artist: &'static str,
-    pub album: &'static str,
-    pub date: &'static str,
-    pub dur: &'static str,
-    pub explicit: bool,
-    pub art: u32,
-}
-
-#[rustfmt::skip]
-pub fn tracks() -> Vec<Track> {
-    let hues = [0x1d4e89, 0x6d1a1a, 0x1a3a1a, 0x2b1a4d, 0x4d3800, 0x111111, 0x560a0a, 0x0b3d3b];
-    vec![
-        Track { title: "All Hope Is Gone", artist: "Slipknot", album: "All Hope Is Gone", date: "Jan 29, 2024", dur: "4:38", explicit: true, art: hues[0] },
-        Track { title: "All Out Life", artist: "Slipknot", album: "All Out Life", date: "Jan 29, 2024", dur: "5:58", explicit: false, art: hues[1] },
-        Track { title: "Psychosocial", artist: "Slipknot", album: "All Hope Is Gone", date: "Jan 29, 2024", dur: "4:34", explicit: true, art: hues[2] },
-        Track { title: "Unsainted", artist: "Slipknot", album: "We Are Not Your Kind", date: "Mar 9, 2024", dur: "4:18", explicit: true, art: hues[3] },
-        Track { title: "Memento Mori", artist: "Lamb of God", album: "Lamb of God", date: "Feb 4, 2024", dur: "5:42", explicit: false, art: hues[4] },
-        Track { title: "Blinded", artist: "As I Lay Dying", album: "Shaped By Fire", date: "Jan 29, 2024", dur: "3:55", explicit: false, art: hues[5] },
-        Track { title: "The Devil in I", artist: "Slipknot", album: ".5: The Gray Chapter", date: "Jan 29, 2024", dur: "4:12", explicit: true, art: hues[6] },
-        Track { title: "Before I Forget", artist: "Slipknot", album: "Vol. 3", date: "Jan 29, 2024", dur: "4:17", explicit: true, art: hues[7] },
-        Track { title: "Eye Of The Storm", artist: "Watt White", album: "Dare Anything EP", date: "Mar 27, 2025", dur: "3:36", explicit: false, art: hues[0] },
-        Track { title: "Bury the Light", artist: "Casey Edwards", album: "Devil May Cry", date: "Mar 27, 2025", dur: "6:23", explicit: false, art: hues[1] },
-        Track { title: "Night Witches", artist: "Sabaton", album: "Heroes", date: "Jan 29, 2024", dur: "3:02", explicit: false, art: hues[2] },
-    ]
-}
+// ---------- fixtures (sidebar/library placeholders until sign-in lands) ----------
 
 #[derive(Clone)]
 pub struct PlaylistRow {
@@ -148,8 +120,15 @@ mod tests {
     fn history_push_truncates_forward_entries() {
         let mut h = vec![Route::Home, Route::Explore, Route::Library];
         let mut pos = 1;
-        history_push(&mut h, &mut pos, Route::Playlist);
-        assert_eq!(h, vec![Route::Home, Route::Explore, Route::Playlist]);
+        history_push(&mut h, &mut pos, Route::Playlist("VLtest".into()));
+        assert_eq!(
+            h,
+            vec![
+                Route::Home,
+                Route::Explore,
+                Route::Playlist("VLtest".to_string())
+            ]
+        );
         assert_eq!(pos, 2);
     }
 
@@ -163,13 +142,5 @@ mod tests {
         assert_eq!(c.position(), frozen);
         c.seek(99.);
         assert_eq!(c.position(), 10.);
-    }
-
-    #[test]
-    fn downloads_dedupe_is_by_video_id_shape() {
-        // Placeholder for the M7 dedupe rule: two playlist rows referencing the
-        // same song must produce one download. Real rule lands with the engine.
-        let t = tracks();
-        assert!(!t.is_empty());
     }
 }

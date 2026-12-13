@@ -141,7 +141,7 @@ impl AppView {
                             .enumerate()
                             .map(|(i, p)| {
                                 let on = Box::new(cx.listener(|this, _, _, cx| {
-                                    this.navigate(Route::Playlist);
+                                    this.toast("Your playlists arrive with sign-in (M4)");
                                     cx.notify();
                                 }));
                                 self.playlist_row(i as u64, p.clone(), on)
@@ -191,7 +191,7 @@ impl AppView {
                                         .cursor_pointer()
                                         .hover(|s| s.opacity(0.85))
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.navigate(Route::Playlist);
+                                            this.toast("Your playlists arrive with sign-in (M4)");
                                             cx.notify();
                                         }))
                                 })
@@ -290,7 +290,7 @@ impl AppView {
 
     fn nav_click(&self, route: Route, cx: &mut Context<Self>) -> OnClick {
         Box::new(cx.listener(move |this, _, _, cx| {
-            this.navigate(route);
+            this.navigate(route.clone());
             cx.notify();
         }))
     }

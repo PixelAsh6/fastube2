@@ -13,8 +13,8 @@ pub mod ytcfg;
 pub mod ytdlp;
 
 pub use models::{
-    AudioFormat, HomeSection, ResolverKind, SearchResults, StreamInfo, TrackMeta, VideoId,
-    video_id_from_url,
+    AudioFormat, HomeSection, PlaylistPage, ResolverKind, SearchResults, StreamInfo, TrackMeta,
+    VideoId, video_id_from_url,
 };
 pub use resolver::Resolver;
 pub use settings::{Settings, data_dir};

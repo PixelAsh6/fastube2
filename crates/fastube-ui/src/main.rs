@@ -148,6 +148,7 @@ fn main() {
         let (cover_tx, cover_rx) = std::sync::mpsc::channel();
         let (search_tx, search_rx) = std::sync::mpsc::channel();
         let (feed_tx, feed_rx) = std::sync::mpsc::channel();
+        let (playlist_tx, playlist_rx) = std::sync::mpsc::channel();
         let hotkey_rx = hotkey_thread();
         open_window(opts, cx, |window, cx| {
             cx.new(|cx| {
@@ -163,6 +164,7 @@ fn main() {
                         covers: (cover_tx, cover_rx),
                         search: (search_tx, search_rx),
                         feed: (feed_tx, feed_rx),
+                        playlist: (playlist_tx, playlist_rx),
                     },
                 )
             })

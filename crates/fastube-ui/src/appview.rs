@@ -23,6 +23,7 @@ pub type SearchEvent = Result<Vec<SearchHit>, String>;
 pub type FeedItem = (fastube_core::TrackMeta, Option<Vec<u8>>);
 pub type FeedSection = (String, Vec<FeedItem>);
 pub type FeedEvent = Result<Vec<FeedSection>, String>;
+pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
 
 /// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
 pub struct ResolveChannels {
@@ -31,6 +32,7 @@ pub struct ResolveChannels {
     pub covers: (Sender<CoverEvent>, Receiver<CoverEvent>),
     pub search: (Sender<SearchEvent>, Receiver<SearchEvent>),
     pub feed: (Sender<FeedEvent>, Receiver<FeedEvent>),
+    pub playlist: (Sender<PlaylistEvent>, Receiver<PlaylistEvent>),
 }
 
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
@@ -70,6 +72,10 @@ pub struct AppView {
     pub feed_tx: Option<Sender<FeedEvent>>,
     pub feed_rx: Option<Receiver<FeedEvent>>,
     pub home_feed: Option<Vec<FeedSection>>,
+    pub playlist_tx: Option<Sender<PlaylistEvent>>,
+    pub playlist_rx: Option<Receiver<PlaylistEvent>>,
+    pub playlist_page: Option<fastube_core::PlaylistPage>,
+    pub playlist_loading: bool,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -129,6 +135,7 @@ impl AppView {
             covers: (cover_tx, cover_rx),
             search: (search_tx, search_rx),
             feed: (feed_tx, feed_rx),
+            playlist: (playlist_tx, playlist_rx),
         } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -190,6 +197,10 @@ impl AppView {
             feed_tx: Some(feed_tx),
             feed_rx: Some(feed_rx),
             home_feed: None,
+            playlist_tx: Some(playlist_tx),
+            playlist_rx: Some(playlist_rx),
+            playlist_page: None,
+            playlist_loading: false,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
             smtc_timeline_last: None,
@@ -454,6 +465,85 @@ impl AppView {
         }
     }
 
+    /// Navigates to a playlist page and fetches it (header + first shelf) in the
+    /// background; covers arrive on the shared cover channel.
+    pub fn open_playlist(&mut self, id: String) {
+        let Some(playlist_tx) = self.playlist_tx.clone() else {
+            return;
+        };
+        let cover_tx = self.cover_tx.clone();
+        self.navigate(crate::state::Route::Playlist(id.clone()));
+        self.playlist_loading = true;
+        std::thread::Builder::new()
+            .name("fastube-playlist".into())
+            .spawn(
+                move || match fastube_core::innertube::browse_playlist(&id) {
+                    Ok(mut page) => {
+                        let mut cover_budget = 30usize;
+                        if let Some(url) = page.cover.clone()
+                            && let Some(bytes) = fastube_core::images::fetch_cover(&url)
+                            && let Some(tx) = &cover_tx
+                        {
+                            tx.send((url, bytes)).ok();
+                        }
+                        for meta in &mut page.tracks {
+                            if cover_budget == 0 {
+                                break;
+                            }
+                            if let Some(url) = meta.cover_url.clone()
+                                && let Some(bytes) = fastube_core::images::fetch_cover(&url)
+                            {
+                                if let Some(tx) = &cover_tx {
+                                    tx.send((url, bytes)).ok();
+                                }
+                                cover_budget -= 1;
+                            }
+                        }
+                        playlist_tx.send(Ok(page)).ok();
+                    }
+                    Err(e) => {
+                        playlist_tx.send(Err(e)).ok();
+                    }
+                },
+            )
+            .ok();
+    }
+
+    /// Drains fetched playlist pages into render state.
+    fn drain_playlist_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.playlist_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(page) => {
+                    self.playlist_page = Some(page);
+                    self.playlist_loading = false;
+                }
+                Err(e) => {
+                    self.playlist_loading = false;
+                    self.toast(format!("Playlist failed: {e}"));
+                }
+            }
+        }
+    }
+
+    /// Cover bytes from any worker thread land in the art cache, keyed by URL.
+    fn drain_cover_events(&mut self) {
+        let mut covers = Vec::new();
+        if let Some(rx) = self.cover_rx.as_ref() {
+            while let Ok(c) = rx.try_recv() {
+                covers.push(c);
+            }
+        }
+        for (url, bytes) in covers {
+            self.art.store_url_bytes(&url, &bytes);
+        }
+    }
+
     /// Drains search results into the state the Search route renders.
     fn drain_search_events(&mut self) {
         let mut events = Vec::new();
@@ -528,15 +618,6 @@ impl AppView {
                 }
                 Err(e) => self.toast(format!("Resolve failed: {e}")),
             }
-        }
-        let mut covers = Vec::new();
-        if let Some(rx) = self.cover_rx.as_ref() {
-            while let Ok(c) = rx.try_recv() {
-                covers.push(c);
-            }
-        }
-        for (url, bytes) in covers {
-            self.art.store_url_bytes(&url, &bytes);
         }
     }
 
@@ -718,7 +799,7 @@ impl AppView {
     }
 
     pub fn route(&self) -> Route {
-        self.history[self.hist_pos]
+        self.history[self.hist_pos].clone()
     }
 
     pub fn navigate(&mut self, route: Route) {
@@ -918,11 +999,15 @@ impl Render for AppView {
             })
             .child(self.toasts());
 
+        // Catalog channels drain regardless of the audio engine (feed/search/playlist work
+        // without --file); engine-only channels stay under the audio gate.
+        self.drain_search_events();
+        self.drain_feed_events();
+        self.drain_playlist_events();
+        self.drain_cover_events();
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();
-            self.drain_search_events();
-            self.drain_feed_events();
             self.drain_smtc_buttons();
             self.push_smtc_state();
         }

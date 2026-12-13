@@ -65,6 +65,20 @@ pub struct HomeSection {
     pub items: Vec<TrackMeta>,
 }
 
+/// A browsed playlist/album page: header + the first shelf of rows.
+/// (Continuations for 2000-row playlists land with the sign-in work.)
+#[derive(Clone, Debug, Default)]
+pub struct PlaylistPage {
+    /// The browse id this page was fetched for (MPREbpf... / VL...).
+    pub id: String,
+    pub title: String,
+    /// Owner + counts line as YouTube renders it.
+    pub subtitle: String,
+    /// Header art URL (key into the UI art cache).
+    pub cover: Option<String>,
+    pub tracks: Vec<TrackMeta>,
+}
+
 /// Extracts the 11-char video id from any common YouTube URL shape
 /// (watch?v=, youtu.be/, music.youtube.com/watch?v=, /shorts/, playlist IDs pass through).
 pub fn video_id_from_url(url: &str) -> Option<VideoId> {

@@ -43,11 +43,6 @@ fn entries() -> Vec<Entry> {
             cmd: Cmd::Nav(Route::Library),
         },
         Entry {
-            label: "Playlist: Ash | Metal & Breakcore",
-            icon: "library",
-            cmd: Cmd::Nav(Route::Playlist),
-        },
-        Entry {
             label: "Settings > Appearance",
             icon: "sun",
             cmd: Cmd::ThemeToggle,

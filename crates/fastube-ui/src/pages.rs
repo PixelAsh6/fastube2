@@ -1,9 +1,8 @@
-// Pages: Home, Explore, Library, Playlist. Wireframe fixture data only (M3/M4 add the real
-// catalog); the playlist table is virtualized. Listeners are built at call sites so helper
-// fns stay 'static.
+// Pages: Home (real feed), Explore, Library, Playlist (real browse), Search. Listeners
+// are built at call sites so helper fns stay 'static.
 
 use crate::appview::AppView;
-use crate::state::{MOODS, Route, tracks};
+use crate::state::{MOODS, Route};
 use gpui::prelude::*;
 use gpui::{
     Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, rgb, rgba, uniform_list,
@@ -26,7 +25,7 @@ impl AppView {
             Route::Home => self.home(window, cx).into_any_element(),
             Route::Explore => self.explore(window, cx).into_any_element(),
             Route::Library => self.library(window, cx).into_any_element(),
-            Route::Playlist => self.playlist(window, cx).into_any_element(),
+            Route::Playlist(id) => self.playlist(id, window, cx).into_any_element(),
             Route::Search => self.search_results_page(cx).into_any_element(),
         }
     }
@@ -266,7 +265,7 @@ impl AppView {
             .and_then(|u| self.art.get_by_key(u));
         let on = cx.listener(move |this, _, _, cx| {
             if let Some(pid) = &pid {
-                this.toast(format!("Playlist pages land later this milestone ({pid})"));
+                this.open_playlist(pid.clone());
             } else if id.is_empty() {
                 this.toast("Not playable");
             } else {
@@ -481,7 +480,7 @@ impl AppView {
                         .enumerate()
                         .map(|(i, p)| {
                             let on = cx.listener(|this, _, _, cx| {
-                                this.navigate(Route::Playlist);
+                                this.toast("Your playlists arrive with sign-in (M4)");
                                 cx.notify();
                             });
                             self.card(i, p.name, format!("{} - {}", p.owner, p.meta), Box::new(on))
@@ -491,32 +490,73 @@ impl AppView {
             )
     }
 
-    pub fn playlist(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Real playlist/album page: browsed header + clickable rows with the
+    /// find-in-list filter (id = MPREbpf... / VL...).
+    pub fn playlist(
+        &mut self,
+        id: String,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let t = self.theme();
         let filter = self.filter.read(cx).value().to_lowercase();
-        let rows: Vec<(usize, crate::state::Track)> = tracks()
-            .iter()
-            .enumerate()
-            .filter(|(_, tr)| {
-                filter.is_empty()
-                    || tr.title.to_lowercase().contains(&filter)
-                    || tr.artist.to_lowercase().contains(&filter)
-            })
-            .map(|(i, tr)| (i, tr.clone()))
-            .collect();
+
+        // Owned snapshot (Arc'd art) so the uniform_list closure stays 'static.
+        let (pl_title, pl_subtitle, pl_cover) = match self.playlist_page.as_ref() {
+            Some(p) if p.id == id => (
+                p.title.clone(),
+                p.subtitle.clone(),
+                p.cover.clone().and_then(|u| self.art.get_by_key(&u)),
+            ),
+            _ => (String::new(), String::new(), None),
+        };
+        let rows: Vec<PlRow> = match self.playlist_page.as_ref() {
+            Some(p) if p.id == id => p
+                .tracks
+                .iter()
+                .filter(|tr| {
+                    filter.is_empty()
+                        || tr.title.to_lowercase().contains(&filter)
+                        || tr.artist.to_lowercase().contains(&filter)
+                })
+                .map(|tr| PlRow {
+                    id: tr.id.clone(),
+                    title: tr.title.clone(),
+                    artist: tr.artist.clone(),
+                    dur: tr.duration_secs.map(clock_label).unwrap_or_default(),
+                    img: tr.cover_url.as_deref().and_then(|u| self.art.get_by_key(u)),
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let track_total = match self.playlist_page.as_ref() {
+            Some(p) if p.id == id => p.tracks.len(),
+            _ => 0,
+        };
+        let loading = self.playlist_loading;
+        let first_id = rows.first().map(|r| r.id.clone());
+        let shuffle_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
 
         div()
             .p(px(24.))
             .flex()
             .flex_col()
             .gap(px(12.))
+            // header: cover + title + counts
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_end()
                     .gap(px(22.))
-                    .child(art_swatch(0x6d1a1a, 180., 10.))
+                    .child(match pl_cover {
+                        Some(img) => gpui::img(crate::art::source(img))
+                            .size(px(180.))
+                            .rounded(px(10.))
+                            .overflow_hidden()
+                            .into_any_element(),
+                        None => art_swatch(0x2b1a4d, 180., 10.).into_any_element(),
+                    })
                     .child(
                         div()
                             .flex()
@@ -533,17 +573,28 @@ impl AppView {
                                     .font_family("Figtree")
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(32.))
+                                    .when(pl_title.is_empty(), |s| s.text_color(t.fg3()))
                                     .text_color(t.fg())
-                                    .child("Ash | Metal & Breakcore"),
+                                    .child(if pl_title.is_empty() {
+                                        if loading {
+                                            "Loading...".to_string()
+                                        } else {
+                                            "Open a playlist from Home".to_string()
+                                        }
+                                    } else {
+                                        pl_title
+                                    }),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(t.fg2())
-                                    .child("PixelAsh - 2 saves - 1,742 songs, 123 hr 0 min"),
-                            ),
+                            .child(div().text_size(px(12.5)).text_color(t.fg2()).child(
+                                if pl_subtitle.is_empty() {
+                                    format!("{track_total} songs")
+                                } else {
+                                    pl_subtitle
+                                },
+                            )),
                     ),
             )
+            // actions: play / shuffle / sort / find-in-list
             .child(
                 div()
                     .flex()
@@ -564,8 +615,11 @@ impl AppView {
                             .text_color(rgb(0x101014))
                             .font_weight(FontWeight::BOLD)
                             .hover(|s| s.opacity(0.92))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toast("Playing playlist (M2 wires audio)");
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                match first_id.clone() {
+                                    Some(id) => this.play_url(id),
+                                    None => this.toast("Nothing to play"),
+                                }
                                 cx.notify();
                             }))
                             .child("Play"),
@@ -586,8 +640,18 @@ impl AppView {
                             .text_size(px(12.5))
                             .text_color(t.fg2())
                             .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.toast("Shuffle play (M2)");
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let n = shuffle_ids.len();
+                                if n == 0 {
+                                    this.toast("Nothing to shuffle");
+                                } else {
+                                    let idx = std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .map(|d| d.subsec_nanos() as usize)
+                                        .unwrap_or(0)
+                                        % n;
+                                    this.play_url(shuffle_ids[idx].clone());
+                                }
                                 cx.notify();
                             }))
                             .child("Shuffle"),
@@ -605,7 +669,7 @@ impl AppView {
                             .border_color(t.line())
                             .text_size(px(12.5))
                             .text_color(t.fg3())
-                            .child("Sort: Title"),
+                            .child("Sort: Playlist order"),
                     )
                     .child(
                         div()
@@ -626,6 +690,7 @@ impl AppView {
                             ),
                     ),
             )
+            // column header
             .child(
                 div()
                     .flex()
@@ -638,29 +703,75 @@ impl AppView {
                     .text_color(t.fg3())
                     .child(div().w(px(30.)).child("#"))
                     .child(div().flex_1().min_w_0().child("TITLE"))
-                    .child(div().w(px(200.)).child("ALBUM"))
-                    .child(div().w(px(110.)).child("DATE ADDED"))
                     .child(div().w(px(50.)).text_right().child("LEN")),
             )
-            .child(
-                div().flex_1().min_h_0().child(
-                    uniform_list("tracks", rows.len(), {
-                        move |range, _window, _cx| {
-                            rows[range.clone()]
-                                .iter()
-                                .map(|(i, tr)| track_row(*i, tr.clone()))
-                                .collect::<Vec<_>>()
-                        }
+            // rows
+            .child(if rows.is_empty() {
+                div()
+                    .flex_1()
+                    .pt(px(20.))
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child(if loading {
+                        "Loading playlist...".to_string()
+                    } else if track_total == 0 {
+                        "No tracks (empty or unavailable).".to_string()
+                    } else {
+                        "No matches for the filter.".to_string()
                     })
-                    .h_full(),
-                ),
-            )
+                    .into_any_element()
+            } else {
+                // uniform_list renders with &mut App (no entity Context), so rows take an
+                // Entity handle and update through it.
+                let view = cx.entity();
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        uniform_list("pltracks", rows.len(), move |range, _window, _app| {
+                            range
+                                .clone()
+                                .zip(rows[range].iter())
+                                .map(|(i, row)| pl_track_row(i, row, t, &view))
+                                .collect::<Vec<_>>()
+                        })
+                        .h_full(),
+                    )
+                    .into_any_element()
+            })
     }
 }
 
-fn track_row(i: usize, tr: crate::state::Track) -> impl IntoElement {
+/// One rendered playlist row: owned data + an optional decoded cover.
+struct PlRow {
+    id: String,
+    title: String,
+    artist: String,
+    dur: String,
+    img: Option<std::sync::Arc<gpui::RenderImage>>,
+}
+
+fn clock_label(secs: f64) -> String {
+    let s = secs.round() as i64;
+    let (h, rem) = (s / 3600, s % 3600);
+    if h > 0 {
+        format!("{}:{:02}:{:02}", h, rem / 60, rem % 60)
+    } else {
+        format!("{}:{:02}", rem / 60, rem % 60)
+    }
+}
+
+fn pl_track_row(
+    i: usize,
+    row: &PlRow,
+    t: crate::theme::Theme,
+    view: &gpui::Entity<AppView>,
+) -> impl IntoElement + use<> {
+    let id = row.id.clone();
+    let view = view.clone();
     div()
-        .id(ElementId::NamedInteger("tr".into(), i as u64))
+        .id(ElementId::NamedInteger("ptr".into(), i as u64))
+        .cursor_pointer()
         .flex()
         .flex_row()
         .items_center()
@@ -668,11 +779,17 @@ fn track_row(i: usize, tr: crate::state::Track) -> impl IntoElement {
         .py(px(6.))
         .rounded(px(6.))
         .hover(move |s| s.bg(gpui::rgba(0xFFFFFF12)))
+        .on_click(move |_, _, app| {
+            view.update(app, |this, cx| {
+                this.play_url(id.clone());
+                cx.notify();
+            });
+        })
         .child(
             div()
                 .w(px(30.))
                 .text_size(px(12.))
-                .text_color(rgba(0x8A8390FF))
+                .text_color(t.fg3())
                 .child(format!("{}", i + 1)),
         )
         .child(
@@ -683,7 +800,14 @@ fn track_row(i: usize, tr: crate::state::Track) -> impl IntoElement {
                 .flex_row()
                 .items_center()
                 .gap(px(10.))
-                .child(art_swatch(tr.art, 36., 6.))
+                .child(match row.img.clone() {
+                    Some(img) => gpui::img(crate::art::source(img))
+                        .size(px(36.))
+                        .rounded(px(6.))
+                        .overflow_hidden()
+                        .into_any_element(),
+                    None => art_swatch(0x0F3B52, 36., 6.).into_any_element(),
+                })
                 .child(
                     div()
                         .min_w_0()
@@ -691,67 +815,27 @@ fn track_row(i: usize, tr: crate::state::Track) -> impl IntoElement {
                         .flex_col()
                         .child(
                             div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .truncate()
-                                        .child(tr.title),
-                                )
-                                .when(tr.explicit, |s| {
-                                    s.child(
-                                        div()
-                                            .px(px(3.))
-                                            .text_size(px(9.))
-                                            .rounded(px(3.))
-                                            .border_1()
-                                            .border_color(rgba(0x8A8390FF))
-                                            .text_color(rgba(0x8A8390FF))
-                                            .child("E"),
-                                    )
-                                }),
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.fg())
+                                .truncate()
+                                .child(row.title.clone()),
                         )
                         .child(
                             div()
                                 .text_size(px(11.5))
-                                .text_color(rgba(0x8A8390FF))
+                                .text_color(t.fg3())
                                 .truncate()
-                                .child(tr.artist),
+                                .child(row.artist.clone()),
                         ),
                 ),
         )
         .child(
             div()
-                .w(px(200.))
-                .text_size(px(12.))
-                .text_color(rgba(0xB9B2BFFF))
-                .truncate()
-                .child(tr.album),
-        )
-        .child(
-            div()
-                .w(px(110.))
-                .text_size(px(12.))
-                .text_color(rgba(0xB9B2BFFF))
-                .child(tr.date),
-        )
-        .child(
-            div()
                 .w(px(50.))
                 .text_size(px(12.))
-                .text_color(rgba(0xB9B2BFFF))
+                .text_color(t.fg2())
                 .text_right()
-                .child(tr.dur),
-        )
-        .child(
-            div()
-                .w(px(30.))
-                .text_right()
-                .text_color(rgba(0x8A8390FF))
-                .child(":"),
+                .child(row.dur.clone()),
         )
 }
