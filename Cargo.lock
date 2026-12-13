@@ -1746,6 +1746,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fastube-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fastube-ui"
 version = "0.1.0"
 dependencies = [
