@@ -99,6 +99,23 @@ pub fn start() -> Result<RemoteHandle, String> {
         })
         .map_err(|e| format!("pump thread: {e}"))?;
 
+    // Advertise on the LAN so phones can discover without typing the URL. Failure is
+    // non-fatal: the QR/link still works.
+    let mdns_name = format!("fastube-{port}");
+    if let Ok(mdns) = mdns_sd::ServiceDaemon::new()
+        && let Ok(service) = mdns_sd::ServiceInfo::new(
+            "_fastube-remote._tcp.local.",
+            &mdns_name,
+            &format!("{mdns_name}.local."),
+            &lan_ip,
+            port,
+            None,
+        )
+        .map(|info| info.enable_addr_auto())
+    {
+        let _ = mdns.register(service);
+    }
+
     Ok(RemoteHandle {
         commands: cmd_rx,
         snapshots: snap_tx,

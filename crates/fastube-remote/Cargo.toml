@@ -18,3 +18,5 @@ serde_json = "1"
 futures-util = "0.3"
 # QR of the join URL (fast_qr renders SVG/PNG-ready modules).
 fast_qr = "0.14"
+# _fastube-remote._tcp advertise on the LAN (own worker thread).
+mdns-sd = "0.21"
