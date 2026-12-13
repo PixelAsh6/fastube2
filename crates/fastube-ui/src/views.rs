@@ -22,13 +22,24 @@ pub fn fmt_secs(s: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-/// Flexible empty region of the custom title bars: click-drag moves the window (GPUI draws
-/// no native caption area; the drag region must be explicit).
-fn drag_spacer() -> impl IntoElement {
+/// Flexible empty region of the custom title bars: click-drag moves the window.
+/// gpui's start_window_move is an EMPTY STUB in this Windows backend, so the classic
+/// Win32 trick is used instead: release the mouse capture, then send a non-client
+/// left-button-down with HTCAPTION, which hands the drag to the window manager.
+pub fn drag_spacer(hwnd: isize) -> impl IntoElement {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+    use windows::Win32::UI::WindowsAndMessaging::{HTCAPTION, SendMessageW, WM_NCLBUTTONDOWN};
     div().flex_1().min_w_0().h_full().on_mouse_down(
         gpui::MouseButton::Left,
-        |_ev: &gpui::MouseDownEvent, window, _cx| {
-            window.start_window_move();
+        move |_ev, _window, _cx| unsafe {
+            let _ = ReleaseCapture();
+            SendMessageW(
+                HWND(hwnd as *mut _),
+                WM_NCLBUTTONDOWN,
+                Some(WPARAM(HTCAPTION as usize)),
+                Some(LPARAM(0)),
+            );
         },
     )
 }
@@ -43,35 +54,23 @@ pub fn logo_mark(size: f32) -> impl IntoElement {
         .relative()
         .w(px(w))
         .h(px(h))
+        .rounded(px(h * 0.30))
+        .bg(rgb(0x8B3FE8))
         .child(
             div()
                 .absolute()
-                .inset_0()
-                .rounded(px(h * 0.30))
-                .bg(rgb(0x4A1A8C)),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(w * 0.13))
-                .top(px(h * 0.13))
-                .w(px(w * 0.74))
-                .h(px(h * 0.74))
-                .rounded(px(h * 0.22))
-                .bg(rgb(0x9B4DF0)),
-        )
-        .child(
-            div()
-                .absolute()
-                .inset_0()
+                .left(px(w * 0.025))
+                .top(px(h * 0.025))
+                .w(px(w * 0.95))
+                .h(px(h * 0.95))
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(
                     svg()
                         .path(SharedString::from("icons/fastube-glyph.svg"))
-                        .w(px(w * 0.52))
-                        .h(px(h * 0.62))
+                        .w(px(w * 0.95))
+                        .h(px(h * 0.95))
                         .text_color(rgb(0xFFFFFF)),
                 ),
         )
@@ -235,7 +234,7 @@ impl AppView {
                         .child("FasTUBE"),
                 )
             })
-            .child(drag_spacer())
+            .child(drag_spacer(self.hwnd))
     }
 
     fn nav_item(
@@ -399,6 +398,7 @@ impl AppView {
                             .flex_1(),
                     ),
             )
+            .child(drag_spacer(self.hwnd))
             .child(
                 // caption pill: flush with the window top-right corner
                 div()
@@ -449,8 +449,23 @@ impl AppView {
                             .child(self.cap_btn(
                                 "cap-max",
                                 "square",
-                                cx.listener(|_, _, window, _| {
-                                    window.zoom_window();
+                                cx.listener(|this, _, window, _| {
+                                    // gpui's zoom() only maximizes (SW_MAXIMIZE, no
+                                    // toggle); restoring needs the raw ShowWindow call.
+                                    if window.is_maximized() {
+                                        use windows::Win32::Foundation::HWND;
+                                        use windows::Win32::UI::WindowsAndMessaging::{
+                                            SW_RESTORE, ShowWindowAsync,
+                                        };
+                                        unsafe {
+                                            let _ = ShowWindowAsync(
+                                                HWND(this.hwnd as *mut _),
+                                                SW_RESTORE,
+                                            );
+                                        }
+                                    } else {
+                                        window.zoom_window();
+                                    }
                                 }),
                             ))
                             .child(self.cap_btn(

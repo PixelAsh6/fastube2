@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 74">
-  <!-- FasTUBE glyph: solid down triangle flanked by two parallel edge lines, one color
-       (GPUI svg masks to a single tint). -->
-  <path d="M36 8 L64 8 L50 66 Z" fill="#ffffff"/>
-  <path d="M20 8 L31 8 L45 66 L38 66 Z" fill="#ffffff"/>
-  <path d="M80 8 L69 8 L55 66 L62 66 Z" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 74">
+  <!-- FasTUBE glyph: solid down triangle with generous flanking edge lines, one color
+       (GPUI svg masks to a single tint). Wide gaps between the triangle and the flanks. -->
+  <path d="M52 6 L80 6 L66 68 Z" fill="#ffffff"/>
+  <path d="M16 6 L27 6 L41 68 L34 68 Z" fill="#ffffff"/>
+  <path d="M116 6 L105 6 L91 68 L98 68 Z" fill="#ffffff"/>
 </svg>

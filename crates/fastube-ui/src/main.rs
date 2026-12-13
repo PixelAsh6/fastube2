@@ -96,6 +96,12 @@ fn main() {
         init(cx);
         // gpui-component paints its Inputs from its own global theme; default is light.
         gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
+        // Without an AppUserModelID the Windows media overlay shows "Unknown app".
+        unsafe {
+            let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(
+                &windows::core::HSTRING::from("PixelAsh6.FasTUBE"),
+            );
+        }
         let _ = cx.text_system().add_fonts(vec![
             Cow::Borrowed(assets::FONT_SEMIBOLD),
             Cow::Borrowed(assets::FONT_BOLD),

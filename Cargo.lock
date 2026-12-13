@@ -1764,6 +1764,7 @@ dependencies = [
  "gpui-pre-macros",
  "gpui-pre-platform",
  "raw-window-handle",
+ "windows 0.62.2",
 ]
 
 [[package]]

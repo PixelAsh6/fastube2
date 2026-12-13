@@ -72,6 +72,8 @@ pub struct AppView {
     // Keybindings dispatch through the focus path: without a focused handle, Ctrl+K and
     // Esc never fire (found by the UI audit; the bindings existed but nothing had focus).
     pub focus: FocusHandle,
+    /// Win32 HWND for the drag/maximize tricks (gpui leaves both unimplemented here).
+    pub hwnd: isize,
 }
 
 impl Focusable for AppView {
@@ -101,19 +103,19 @@ impl AppView {
         let first_track = playlist.first().cloned();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // Explicit trait call: the inherent window_handle() returns AnyWindowHandle.
+        // gpui's Window implements HasWindowHandle; the Win32 variant carries the HWND.
+        #[allow(deprecated)] // WindowHandle's raw access goes through the deprecated shim
+        let hwnd = raw_window_handle::HasWindowHandle::window_handle(window)
+            .ok()
+            .and_then(|h| raw_window_handle::HasRawWindowHandle::raw_window_handle(&h).ok())
+            .and_then(|raw| match raw {
+                raw_window_handle::RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+                _ => None,
+            })
+            .unwrap_or(0);
         // SMTC: bind the OS transport controls to this window (engine-only, --file mode).
         let smtc_btns = if let Some(eng) = audio.as_ref() {
-            // Explicit trait call: the inherent window_handle() returns AnyWindowHandle.
-            // gpui's Window implements HasWindowHandle; the Win32 variant carries the HWND.
-            #[allow(deprecated)] // WindowHandle's raw access goes through the deprecated shim
-            let hwnd = raw_window_handle::HasWindowHandle::window_handle(window)
-                .ok()
-                .and_then(|h| raw_window_handle::HasRawWindowHandle::raw_window_handle(&h).ok())
-                .and_then(|raw| match raw {
-                    raw_window_handle::RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
-                    _ => None,
-                })
-                .unwrap_or(0);
             match eng.start_smtc(hwnd) {
                 Ok(rx) => Some(rx),
                 Err(e) => {
@@ -141,6 +143,7 @@ impl AppView {
             smtc_timeline_last: None,
             smtc_last_playing: false,
             smtc_meta_track: usize::MAX,
+            hwnd,
             volume: 35,
             muted: false,
             shuffle: false,

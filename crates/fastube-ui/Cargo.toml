@@ -16,6 +16,14 @@ gpui-kit = { version = "=0.13.0", default-features = true }
 fastube-audio = { path = "../fastube-audio" }
 # Same raw-window-handle line as gpui-pre: HWND extraction for SMTC.
 raw-window-handle = "0.6"
+# Window drag (gpui's start_window_move is an empty stub on this Windows backend) and the
+# maximize/restore toggle (gpui only maximizes). Vendored line, same as fastube-audio.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+] }
 # Global Shift+Down quick-switch hotkey; gpui-free, own thread (M2 pinned-outputs decision).
 global-hotkey = "0.10"
 gpui-pre = { version = "=0.3.16" }

@@ -86,7 +86,7 @@ impl AppView {
             .bg(rgba(0x00000073))
             .flex()
             .justify_center()
-            .items_start()
+            .items_center()
             .on_click(cx.listener(|this, _, _, cx| {
                 this.palette_open = false;
                 cx.notify();
@@ -94,7 +94,7 @@ impl AppView {
             .child(
                 div()
                     .id("pal-box")
-                    .mt(px(96.))
+                    .opacity(0.7)
                     .w(px(560.))
                     .max_w(relative(0.92))
                     .rounded(px(14.))

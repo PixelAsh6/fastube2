@@ -176,6 +176,10 @@ impl AudioEngine {
             && tr.style != Style::Gapless
             && tr.seconds > 0.0
             && same_rate;
+        eprintln!(
+            "engine: open_file {} rate={rate} ch={channels} dur={dur:.1} fade={can_fade}",
+            path.display()
+        );
 
         if can_fade {
             self.load_into_slot(b, Box::new(src))?;
@@ -409,6 +413,7 @@ fn open_stream_at(
                 }
                 if progressed >= 1.0 {
                     // Fade complete: roles swap, the old ring resets for future reuse.
+                    eprintln!("engine: fade complete, active -> slot {}", f.b_slot);
                     sh.active.store(f.b_slot, Ordering::Relaxed);
                     sh.feed_reset(1 - f.b_slot);
                 } else {
@@ -513,6 +518,11 @@ fn decode_loop(
                 }
                 Ok(false) => {
                     // Source drained; the callback consumes the tail, then we report.
+                    eprintln!(
+                        "engine: slot {slot_id} source done at {}s (container dur {:.1}s)",
+                        t.pos_seconds(),
+                        t.duration_secs
+                    );
                     prod.close();
                     shared.feeds[slot_id]
                         .source_done
