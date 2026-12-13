@@ -857,9 +857,9 @@ impl AppView {
                             .child(self.pbtn(
                                 "pb-fullscreen",
                                 "fullscreen",
-                                false,
+                                true,
                                 cx.listener(|this, _, _, cx| {
-                                    this.toast("Fullscreen lands in M6");
+                                    this.fullscreen = true;
                                     cx.notify();
                                 }),
                             )),
@@ -917,5 +917,318 @@ impl AppView {
                 17.,
                 if lit { t.accent_a() } else { rgba(0xFFFFFFD9) },
             ))
+    }
+}
+
+// ---------- M6 fullscreen (F toggles, Q shows the queue column, Esc returns) ----------
+
+impl AppView {
+    pub fn fullscreen_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let (title, artist) = self.now_playing_label();
+        let (pos, dur) = self.audio_pos_dur();
+        let play_icon = if self.audio_playing() {
+            "pause"
+        } else {
+            "play"
+        };
+        let art = self.current_cover();
+        let lyrics = self.lyrics.clone();
+        let synced = lyrics.as_ref().map(|l| l.synced).unwrap_or(false);
+        let pos_active = lyrics.as_ref().and_then(|l| {
+            l.lines
+                .iter()
+                .position(|line| line.start <= pos && line.end.is_none_or(|end| pos < end))
+        });
+        let lyric_rows: Vec<(String, f64)> = lyrics
+            .as_ref()
+            .map(|l| {
+                l.lines
+                    .iter()
+                    .map(|line| (line.text.clone(), line.start))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let instrumental = lyrics.as_ref().map(|l| l.instrumental).unwrap_or(false);
+        let lyric_loading = self.lyrics_loading;
+
+        // Queue column data.
+        let q_title = title.clone();
+        let q_idx = self.audio_idx;
+        let q_rows: Vec<String> = self
+            .audio_playlist
+            .iter()
+            .map(|p| {
+                p.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            })
+            .collect();
+        let q_len = q_rows.len();
+        let view = cx.entity();
+
+        div()
+            .id("fs-root")
+            .size_full()
+            .flex()
+            .bg(rgb(0x0A080C))
+            .text_color(t.fg())
+            .track_focus(&self.focus)
+            // left column: art + transport
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(22.))
+                    .p(px(48.))
+                    .child(match art {
+                        Some(img) => gpui::img(crate::art::source(img))
+                            .max_h(px(420.))
+                            .max_w(px(420.))
+                            .rounded(px(16.))
+                            .overflow_hidden()
+                            .into_any_element(),
+                        None => div()
+                            .size(px(320.))
+                            .rounded(px(16.))
+                            .bg(rgb(0x16131A))
+                            .into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(24.))
+                                    .font_family("Figtree")
+                                    .font_weight(FontWeight::BOLD)
+                                    .truncate()
+                                    .max_w(px(560.))
+                                    .child(title),
+                            )
+                            .child(div().text_size(px(15.)).text_color(t.fg2()).child(artist)),
+                    )
+                    .child(
+                        // seek bar: 24 click segments (same pattern as the volume bar)
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .w(px(520.))
+                            .child(
+                                div()
+                                    .id("fs-seek")
+                                    .relative()
+                                    .h(px(6.))
+                                    .rounded(px(3.))
+                                    .bg(rgba(0xFFFFFF22))
+                                    .child(div().h_full().rounded(px(3.)).bg(t.accent_a()).w(
+                                        relative((if dur > 0.0 { pos / dur } else { 0.0 }) as f32),
+                                    ))
+                                    .child(
+                                        div().absolute().inset_0().flex().children(
+                                            (0..24)
+                                                .map(|i| {
+                                                    let view = view.clone();
+                                                    let frac = (i as f64 + 1.0) / 24.0;
+                                                    div()
+                                                        .id(gpui::ElementId::NamedInteger(
+                                                            "fsseg".into(),
+                                                            i,
+                                                        ))
+                                                        .flex_1()
+                                                        .h_full()
+                                                        .cursor_pointer()
+                                                        .on_click(move |_, _, app| {
+                                                            let view = view.clone();
+                                                            view.update(app, |this, cx| {
+                                                                this.audio_seek_frac(frac);
+                                                                cx.notify();
+                                                            });
+                                                        })
+                                                })
+                                                .collect::<Vec<_>>(),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_between()
+                                    .text_size(px(12.))
+                                    .text_color(t.fg3())
+                                    .child(fmt_secs(pos))
+                                    .child(fmt_secs(dur)),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(26.))
+                            .child(
+                                div()
+                                    .id("fs-prev")
+                                    .cursor_pointer()
+                                    .p(px(10.))
+                                    .rounded(px(10.))
+                                    .text_color(rgba(0xFFFFFFE6))
+                                    .hover(|s| s.bg(rgba(0xFFFFFF26)).text_color(rgb(0xFFFFFF)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.audio_prev();
+                                        cx.notify();
+                                    }))
+                                    .child(ic("skip-back", 22., rgba(0xFFFFFFE6))),
+                            )
+                            .child(
+                                div()
+                                    .id("fs-play")
+                                    .cursor_pointer()
+                                    .size(px(64.))
+                                    .rounded_full()
+                                    .bg(rgb(0xFFFFFF))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(rgb(0x111111))
+                                    .hover(|s| s.opacity(0.92))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.audio_toggle();
+                                        cx.notify();
+                                    }))
+                                    .child(ic(play_icon, 24., rgba(0x111111FF))),
+                            )
+                            .child(
+                                div()
+                                    .id("fs-next")
+                                    .cursor_pointer()
+                                    .p(px(10.))
+                                    .rounded(px(10.))
+                                    .text_color(rgba(0xFFFFFFE6))
+                                    .hover(|s| s.bg(rgba(0xFFFFFF26)).text_color(rgb(0xFFFFFF)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.audio_next();
+                                        cx.notify();
+                                    }))
+                                    .child(ic("skip-fwd", 22., rgba(0xFFFFFFE6))),
+                            ),
+                    ),
+            )
+            // right column: lyrics (Q animates the queue in as a third column)
+            .child(if synced {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .border_l_1()
+                    .border_color(rgba(0xFFFFFF14))
+                    .p(px(40.))
+                    .flex()
+                    .flex_col()
+                    .justify_center()
+                    .children(
+                        lyric_rows
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (text, start))| {
+                                let active = Some(i) == pos_active;
+                                let view = view.clone();
+                                let text = text.clone();
+                                let start = *start;
+                                div()
+                                    .id(gpui::ElementId::NamedInteger("fslyr".into(), i as u64))
+                                    .cursor_pointer()
+                                    .py(px(6.))
+                                    .when(active, |s| {
+                                        s.text_color(rgb(0xFFFFFF))
+                                            .text_size(px(26.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    })
+                                    .when(!active, |s| {
+                                        s.text_color(rgba(0xB9B2BF77)).text_size(px(18.))
+                                    })
+                                    .on_click(move |_, _, app| {
+                                        let view = view.clone();
+                                        view.update(app, |this, cx| {
+                                            let (_, dur) = this.audio_pos_dur();
+                                            if dur > 0.0 {
+                                                this.audio_seek_frac(start / dur);
+                                            }
+                                            cx.notify();
+                                        });
+                                    })
+                                    .child(text)
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+            } else {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .border_l_1()
+                    .border_color(rgba(0xFFFFFF14))
+                    .p(px(40.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .text_color(t.fg3())
+                            .child(if instrumental {
+                                "Instrumental."
+                            } else if lyric_loading {
+                                "Looking up lyrics..."
+                            } else {
+                                "No lyrics found for this track."
+                            }),
+                    )
+            })
+            .when(self.fs_queue, |s| {
+                s.child(
+                    div()
+                        .id("fs-queue")
+                        .w(px(320.))
+                        .flex_none()
+                        .h_full()
+                        .border_l_1()
+                        .border_color(rgba(0xFFFFFF14))
+                        .p(px(20.))
+                        .flex()
+                        .flex_col()
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(t.fg3())
+                                .pb(px(8.))
+                                .child("QUEUE"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.accent_a())
+                                .truncate()
+                                .pb(px(10.))
+                                .child(q_title),
+                        )
+                        .children((q_idx + 1..q_len).map(|i| {
+                            let label = q_rows[i].clone();
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(rgba(0xB9B2BFFF))
+                                .truncate()
+                                .py(px(5.))
+                                .child(label)
+                        })),
+                )
+            })
     }
 }

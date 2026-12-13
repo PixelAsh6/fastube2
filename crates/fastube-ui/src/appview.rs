@@ -14,7 +14,16 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
-actions!(fastube, [OpenPalette, CloseOverlay, SwitchOutputAB]);
+actions!(
+    fastube,
+    [
+        OpenPalette,
+        CloseOverlay,
+        SwitchOutputAB,
+        ToggleFullscreen,
+        ToggleFsQueue
+    ]
+);
 
 pub type ResolveEvent = Result<fastube_core::StreamInfo, String>;
 pub type CoverEvent = (String, Vec<u8>);
@@ -97,6 +106,9 @@ pub struct AppView {
     pub lyrics_loading: bool,
     pub lyrics_key: Option<String>,
     pub lyrics_scroll: gpui::UniformListScrollHandle,
+    // M6 fullscreen: F toggles, Q animates the queue column in, Esc returns.
+    pub fullscreen: bool,
+    pub fs_queue: bool,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -248,6 +260,8 @@ impl AppView {
             lyrics_loading: false,
             lyrics_key: None,
             lyrics_scroll: gpui::UniformListScrollHandle::new(),
+            fullscreen: false,
+            fs_queue: false,
             playlist_loading: false,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
@@ -357,6 +371,19 @@ impl AppView {
             }
             None => (NOW_PLAYING.0.to_string(), NOW_PLAYING.1.to_string()),
         }
+    }
+
+    /// Decoded cover for the current track (stream URL cache first, then embedded).
+    pub fn current_cover(&self) -> Option<std::sync::Arc<gpui::RenderImage>> {
+        if let Some(s) = self.current_stream.as_ref()
+            && let Some(url) = s.covers.first()
+            && let Some(img) = self.art.get_by_key(url)
+        {
+            return Some(img);
+        }
+        self.audio_playlist
+            .get(self.audio_idx)
+            .and_then(|p| self.art.get(p))
     }
 
     /// Interim until real cover art (M3/M4): each track change cycles the accent pair, which
@@ -1246,6 +1273,24 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
 
+        if self.fullscreen {
+            // Catalog channels still drain while fullscreen (covers/lyrics arrive live).
+            self.drain_search_events();
+            self.drain_feed_events();
+            self.drain_playlist_events();
+            self.drain_cover_events();
+            self.drain_signin_events();
+            self.drain_library_events();
+            self.drain_lyrics_events();
+            if self.audio_active() {
+                self.drain_audio_events();
+                self.drain_resolve_events();
+                self.drain_smtc_buttons();
+                self.push_smtc_state();
+            }
+            return self.fullscreen_view(cx).into_any_element();
+        }
+
         let root = div()
             .size_full()
             .relative()
@@ -1265,6 +1310,22 @@ impl Render for AppView {
                     this.settings_open = false;
                 } else if this.devices_open {
                     this.devices_open = false;
+                } else if this.fullscreen {
+                    this.fullscreen = false;
+                    this.fs_queue = false;
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFullscreen, _, cx| {
+                this.fullscreen = !this.fullscreen;
+                if !this.fullscreen {
+                    this.fs_queue = false;
+                }
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFsQueue, _, cx| {
+                if this.fullscreen {
+                    this.fs_queue = !this.fs_queue;
                 }
                 cx.notify();
             }))
@@ -1349,7 +1410,7 @@ impl Render for AppView {
             window.request_animation_frame();
         }
 
-        root
+        root.into_any_element()
     }
 }
 
@@ -1358,6 +1419,8 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("ctrl-k", OpenPalette, None),
         KeyBinding::new("escape", CloseOverlay, None),
         KeyBinding::new("shift-down", SwitchOutputAB, None),
+        KeyBinding::new("f", ToggleFullscreen, None),
+        KeyBinding::new("q", ToggleFsQueue, None),
     ]
 }
 
