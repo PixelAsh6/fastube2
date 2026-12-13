@@ -5,6 +5,7 @@ members = [
     "crates/fastube-audio",
     "crates/fastube-core",
     "crates/fastube-proto",
+    "crates/fastube-remote",
     "bins/fastube-signin",
 ]
 

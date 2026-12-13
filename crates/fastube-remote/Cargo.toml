@@ -1,0 +1,20 @@
+[package]
+name = "fastube-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "FasTUBE LAN remote: axum control server, embedded page, QR, mDNS advertise"
+
+[dependencies]
+fastube-proto = { path = "../fastube-proto" }
+# LAN control server. Workspace is thread-based: the server owns a dedicated tokio
+# runtime inside its thread and bridges to the UI over std mpsc.
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# WS split streams.
+futures-util = "0.3"
+# QR of the join URL (fast_qr renders SVG/PNG-ready modules).
+fast_qr = "0.14"
