@@ -9,7 +9,7 @@ mod state;
 mod theme;
 mod views;
 
-use appview::{AppView, ResolveChannels, WINDOW_MIN, WINDOW_START, key_bindings};
+use appview::{AppView, WINDOW_MIN, WINDOW_START, key_bindings};
 use assets::Assets;
 use fastube_audio::AudioEngine;
 use gpui::{
