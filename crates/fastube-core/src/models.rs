@@ -36,6 +36,8 @@ pub enum ResolverKind {
     Innertube,
     /// yt-dlp.exe fallback.
     YtDlp,
+    /// Already on disk (the downloads store); preferred over streaming.
+    Downloaded,
 }
 
 #[derive(Clone, Debug, Default)]

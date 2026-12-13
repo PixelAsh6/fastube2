@@ -37,6 +37,8 @@ pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
 pub type SigninEvent = Result<bool, String>;
 pub type LibraryEvent = Result<Vec<FeedSection>, String>;
 pub type LyricsEvent = Result<Option<fastube_core::lyrics::Lyrics>, String>;
+pub type DownloadJob = fastube_core::downloads::DownloadJob;
+pub type DownloadEvent = fastube_core::downloads::DownloadEvent;
 
 /// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
 pub struct ResolveChannels {
@@ -49,6 +51,7 @@ pub struct ResolveChannels {
     pub signin: (Sender<SigninEvent>, Receiver<SigninEvent>),
     pub library: (Sender<LibraryEvent>, Receiver<LibraryEvent>),
     pub lyrics: (Sender<LyricsEvent>, Receiver<LyricsEvent>),
+    pub downloads: (Sender<DownloadJob>, Receiver<DownloadEvent>),
 }
 
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
@@ -106,6 +109,10 @@ pub struct AppView {
     pub lyrics_loading: bool,
     pub lyrics_key: Option<String>,
     pub lyrics_scroll: gpui::UniformListScrollHandle,
+    // M7 downloads: job sender to the manager thread, events back, cached index.
+    pub download_tx: Option<Sender<DownloadJob>>,
+    pub download_rx: Option<Receiver<DownloadEvent>>,
+    pub downloads: Vec<fastube_core::downloads::DownloadEntry>,
     // M6 fullscreen: F toggles, Q animates the queue column in, Esc returns.
     pub fullscreen: bool,
     pub fs_queue: bool,
@@ -172,6 +179,7 @@ impl AppView {
             signin: (signin_tx, signin_rx),
             library: (library_tx, library_rx),
             lyrics: (lyrics_tx, lyrics_rx),
+            downloads: (download_tx, download_rx),
         } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -260,6 +268,9 @@ impl AppView {
             lyrics_loading: false,
             lyrics_key: None,
             lyrics_scroll: gpui::UniformListScrollHandle::new(),
+            download_tx: Some(download_tx),
+            download_rx: Some(download_rx),
+            downloads: fastube_core::downloads::load_index(),
             fullscreen: false,
             fs_queue: false,
             playlist_loading: false,
@@ -834,6 +845,56 @@ impl AppView {
     }
 
     /// Queue reorder keeping the playing slot pointed at the same track.
+    /// Queues a download job (deduped by the manager; existing id = instant Done).
+    pub fn request_download(
+        &mut self,
+        id: String,
+        title: String,
+        artist: String,
+        duration: f64,
+        cover: Option<String>,
+    ) {
+        let Some(download_tx) = self.download_tx.clone() else {
+            return;
+        };
+        self.toast(format!("Downloading: {title}"));
+        std::thread::Builder::new()
+            .name("fastube-dl-req".into())
+            .spawn(move || {
+                download_tx
+                    .send(DownloadJob {
+                        video_id: id,
+                        title,
+                        artist,
+                        duration_secs: duration,
+                        cover_url: cover,
+                    })
+                    .ok();
+            })
+            .ok();
+    }
+
+    /// Drains manager outcomes; refreshes the cached index (Library > Downloads).
+    fn drain_download_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.download_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                DownloadEvent::Done(id) => {
+                    self.downloads = fastube_core::downloads::load_index();
+                    self.toast(format!("Downloaded {id}"));
+                }
+                DownloadEvent::Failed(id, e) => {
+                    self.toast(format!("Download failed ({id}): {e}"));
+                }
+            }
+        }
+    }
+
     pub fn queue_move(&mut self, from: usize, to: usize) {
         let len = self.audio_playlist.len();
         if from >= len || to >= len || from == to {
@@ -1386,6 +1447,7 @@ impl Render for AppView {
         self.drain_signin_events();
         self.drain_library_events();
         self.drain_lyrics_events();
+        self.drain_download_events();
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();

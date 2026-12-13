@@ -441,7 +441,14 @@ impl AppView {
     pub fn library(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
         let signed_in = self.signed_in;
-        let tabs = ["Playlists", "Liked songs", "Albums", "Artists", "History"];
+        let tabs = [
+            "Playlists",
+            "Downloads",
+            "Liked songs",
+            "Albums",
+            "Artists",
+            "History",
+        ];
         div()
             .p(px(24.))
             .flex()
@@ -453,13 +460,17 @@ impl AppView {
                         .enumerate()
                         .map(|(i, tab)| {
                             let tab = *tab;
-                            let on_tab = i == self.library_tab && tab == "Playlists";
+                            let on_tab = (tab == "Playlists" && self.library_tab == 0)
+                                || (tab == "Downloads" && self.library_tab == 1);
                             let on = cx.listener(move |this, _, _, _cx| match tab {
                                 "Playlists" => {
                                     this.library_tab = 0;
                                     if this.signed_in && this.library_feed.is_none() {
                                         this.fetch_library();
                                     }
+                                }
+                                "Downloads" => {
+                                    this.library_tab = 1;
                                 }
                                 "Liked songs" => {
                                     if this.signed_in {
@@ -490,7 +501,77 @@ impl AppView {
                         .collect::<Vec<_>>(),
                 ),
             )
-            .child(match self.library_feed.as_ref() {
+            .child(if self.library_tab == 1 {
+                // Downloads tab: the deduped store index.
+                let entries = self.downloads.clone();
+                let t = self.theme();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .when(entries.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(t.fg3())
+                                .child("No downloads yet. Use the dl button on playlist rows."),
+                        )
+                    })
+                    .children(
+                        entries
+                            .iter()
+                            .map(|e| {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.))
+                                    .px(px(10.))
+                                    .py(px(8.))
+                                    .rounded(px(8.))
+                                    .hover(move |s| s.bg(t.hover()))
+                                    .child(
+                                        div()
+                                            .w(px(30.))
+                                            .text_size(px(11.))
+                                            .text_color(t.fg3())
+                                            .child("dl"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.))
+                                                    .text_color(t.fg())
+                                                    .truncate()
+                                                    .child(e.title.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.5))
+                                                    .text_color(t.fg3())
+                                                    .truncate()
+                                                    .child(e.artist.clone()),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(t.fg3())
+                                            .child(format!("{}.m4a", e.video_id)),
+                                    )
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                    .into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .when(self.library_tab == 0, |page| {
+                page.child(match self.library_feed.as_ref() {
                 Some(sections) if !sections.is_empty() => {
                     self.feed_sections_from(sections, cx).into_any_element()
                 }
@@ -530,6 +611,7 @@ impl AppView {
                         .into_any_element()
                 }
             })
+            })
     }
 
     /// Real playlist/album page: browsed header + clickable rows with the
@@ -566,6 +648,8 @@ impl AppView {
                     title: tr.title.clone(),
                     artist: tr.artist.clone(),
                     dur: tr.duration_secs.map(clock_label).unwrap_or_default(),
+                    dur_secs: tr.duration_secs.unwrap_or(0.0),
+                    cover: tr.cover_url.clone(),
                     img: tr.cover_url.as_deref().and_then(|u| self.art.get_by_key(u)),
                 })
                 .collect(),
@@ -790,6 +874,8 @@ struct PlRow {
     title: String,
     artist: String,
     dur: String,
+    dur_secs: f64,
+    cover: Option<String>,
     img: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
@@ -811,6 +897,12 @@ fn pl_track_row(
 ) -> impl IntoElement + use<> {
     let id = row.id.clone();
     let view = view.clone();
+    let dl_view = view.clone();
+    let dl_id = row.id.clone();
+    let dl_title = row.title.clone();
+    let dl_artist = row.artist.clone();
+    let dl_dur = row.dur_secs;
+    let dl_cover = row.cover.clone();
     div()
         .id(ElementId::NamedInteger("ptr".into(), i as u64))
         .cursor_pointer()
@@ -879,5 +971,30 @@ fn pl_track_row(
                 .text_color(t.fg2())
                 .text_right()
                 .child(row.dur.clone()),
+        )
+        .child(
+            div()
+                .id(ElementId::NamedInteger("dl".into(), i as u64))
+                .cursor_pointer()
+                .w(px(34.))
+                .text_size(px(11.))
+                .text_color(t.fg3())
+                .text_right()
+                .hover(move |s| s.text_color(t.accent_a()))
+                .on_click(move |_, _, app| {
+                    let dl_view = dl_view.clone();
+                    let (dl_id, dl_title, dl_artist, dl_dur, dl_cover) = (
+                        dl_id.clone(),
+                        dl_title.clone(),
+                        dl_artist.clone(),
+                        dl_dur,
+                        dl_cover.clone(),
+                    );
+                    dl_view.update(app, |this, cx| {
+                        this.request_download(dl_id, dl_title, dl_artist, dl_dur, dl_cover);
+                        cx.notify();
+                    });
+                })
+                .child("dl"),
         )
 }

@@ -27,8 +27,12 @@ impl Resolver {
     }
 
     /// Blocking; run on a worker thread. Returns a StreamInfo whose stream_url points at a
-    /// local .aac file (the UI's audio engine plays it like any file).
+    /// local file (download store first, then the HLS-built .aac cache).
     pub fn resolve(&self, video_id: &str) -> Result<StreamInfo, String> {
+        // Downloaded playback wins over streaming (M7 product rule).
+        if let Some(local) = crate::downloads::resolve_local(video_id) {
+            return Ok(local);
+        }
         if let Some((at, info)) = self.cache.lock().expect("resolver cache").get(video_id)
             && at.elapsed().as_secs() < CACHE_TTL_SECS
         {

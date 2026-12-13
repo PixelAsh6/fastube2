@@ -153,6 +153,17 @@ fn main() {
         let (signin_tx, signin_rx) = std::sync::mpsc::channel();
         let (library_tx, library_rx) = std::sync::mpsc::channel();
         let (lyrics_tx, lyrics_rx) = std::sync::mpsc::channel();
+        let (download_tx, download_rx) = match fastube_core::downloads::start_manager() {
+            Ok(pair) => pair,
+            Err(e) => {
+                eprintln!("download manager unavailable: {e}");
+                // Downloads disabled this run: the job sender is dropped immediately.
+                let (_dead_tx, rx) =
+                    std::sync::mpsc::channel::<fastube_core::downloads::DownloadEvent>();
+                let tx = dead_download_sender();
+                (tx, rx)
+            }
+        };
         let hotkey_rx = hotkey_thread();
         open_window(opts, cx, |window, cx| {
             cx.new(|cx| {
@@ -172,10 +183,18 @@ fn main() {
                         signin: (signin_tx, signin_rx),
                         library: (library_tx, library_rx),
                         lyrics: (lyrics_tx, lyrics_rx),
+                        downloads: (download_tx, download_rx),
                     },
                 )
             })
         })
         .detach_and_log_err(cx);
     });
+}
+
+/// A job sender with no live receiver (downloads unavailable this run).
+fn dead_download_sender() -> std::sync::mpsc::Sender<fastube_core::downloads::DownloadJob> {
+    let (tx, rx) = std::sync::mpsc::channel::<fastube_core::downloads::DownloadJob>();
+    drop(rx);
+    tx
 }
