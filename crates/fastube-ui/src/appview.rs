@@ -1305,6 +1305,58 @@ impl AppView {
                 self.palette_open = false;
                 self.search_youtube(query);
             }
+            Cmd::OpenPlaylist(id) => {
+                self.palette_open = false;
+                self.open_playlist(id);
+            }
+            Cmd::SettingsTab(i) => {
+                self.palette_open = false;
+                self.settings_open = true;
+                self.settings_tab = i;
+            }
+            Cmd::ToggleLyrics => {
+                self.palette_open = false;
+                self.lyrics_lit = !self.lyrics_lit;
+                if self.lyrics_lit {
+                    self.queue_lit = false;
+                }
+            }
+            Cmd::ToggleQueue => {
+                self.palette_open = false;
+                self.queue_lit = !self.queue_lit;
+                if self.queue_lit {
+                    self.lyrics_lit = false;
+                }
+            }
+            Cmd::ToggleFullscreen => {
+                self.palette_open = false;
+                self.fullscreen = !self.fullscreen;
+                if !self.fullscreen {
+                    self.fs_queue = false;
+                }
+            }
+            Cmd::DownloadCurrent => {
+                self.palette_open = false;
+                let job = self.current_stream.as_ref().map(|s| {
+                    (
+                        s.video_id.clone(),
+                        s.title.clone(),
+                        s.artist.clone(),
+                        s.duration_secs,
+                        s.covers.first().cloned(),
+                    )
+                });
+                match job {
+                    Some((id, title, artist, dur, cover)) => {
+                        self.request_download(id, title, artist, dur, cover)
+                    }
+                    None => self.toast("Nothing playing to download"),
+                }
+            }
+            Cmd::SignOut => {
+                self.palette_open = false;
+                self.sign_out();
+            }
         }
     }
 }

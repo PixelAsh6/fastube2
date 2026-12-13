@@ -17,47 +17,111 @@ pub enum Cmd {
     Devices,
     PlayUrl(String),
     Search(String),
+    OpenPlaylist(String),
+    SettingsTab(usize),
+    ToggleLyrics,
+    ToggleQueue,
+    ToggleFullscreen,
+    DownloadCurrent,
+    SignOut,
 }
 
 struct Entry {
-    label: &'static str,
+    label: String,
     icon: &'static str,
     cmd: Cmd,
 }
 
-fn entries() -> Vec<Entry> {
-    vec![
+fn entries(view: &AppView) -> Vec<Entry> {
+    let mut out = vec![
         Entry {
-            label: "Home",
+            label: "Home".into(),
             icon: "home",
             cmd: Cmd::Nav(Route::Home),
         },
         Entry {
-            label: "Explore",
+            label: "Explore".into(),
             icon: "compass",
             cmd: Cmd::Nav(Route::Explore),
         },
         Entry {
-            label: "Library",
+            label: "Library".into(),
             icon: "library",
             cmd: Cmd::Nav(Route::Library),
         },
         Entry {
-            label: "Settings > Appearance",
+            label: "Settings > Account".into(),
+            icon: "user",
+            cmd: Cmd::SettingsTab(0),
+        },
+        Entry {
+            label: "Settings > Playback".into(),
+            icon: "play",
+            cmd: Cmd::SettingsTab(1),
+        },
+        Entry {
+            label: "Settings > Sound".into(),
+            icon: "volume-2",
+            cmd: Cmd::SettingsTab(2),
+        },
+        Entry {
+            label: "Settings > Appearance".into(),
             icon: "sun",
             cmd: Cmd::ThemeToggle,
         },
         Entry {
-            label: "Cycle album-art accent",
+            label: "Cycle album-art accent".into(),
             icon: "shuffle",
             cmd: Cmd::AccentCycle,
         },
         Entry {
-            label: "Toggle devices popup",
+            label: "Toggle devices popup".into(),
             icon: "devices",
             cmd: Cmd::Devices,
         },
-    ]
+        Entry {
+            label: "Toggle lyrics panel".into(),
+            icon: "mic",
+            cmd: Cmd::ToggleLyrics,
+        },
+        Entry {
+            label: "Toggle queue panel".into(),
+            icon: "queue",
+            cmd: Cmd::ToggleQueue,
+        },
+        Entry {
+            label: "Toggle fullscreen".into(),
+            icon: "fullscreen",
+            cmd: Cmd::ToggleFullscreen,
+        },
+        Entry {
+            label: "Download current track".into(),
+            icon: "download",
+            cmd: Cmd::DownloadCurrent,
+        },
+    ];
+    if view.signed_in {
+        out.push(Entry {
+            label: "Sign out".into(),
+            icon: "x",
+            cmd: Cmd::SignOut,
+        });
+    }
+    // Signed-in library playlists (carousel items that browse rather than play).
+    if let Some(sections) = view.library_feed.as_ref() {
+        for (section, items) in sections {
+            for meta in items.iter().map(|(m, _)| m) {
+                if let Some(pid) = &meta.playlist_id {
+                    out.push(Entry {
+                        label: format!("{section}: {}", meta.title),
+                        icon: "library",
+                        cmd: Cmd::OpenPlaylist(pid.clone()),
+                    });
+                }
+            }
+        }
+    }
+    out
 }
 
 impl AppView {
@@ -76,7 +140,7 @@ impl AppView {
         } else {
             None
         };
-        let all = entries();
+        let all = entries(self);
         let shown: Vec<(usize, &Entry)> = all
             .iter()
             .enumerate()
@@ -177,7 +241,7 @@ impl AppView {
                             shown
                                 .iter()
                                 .map(|(i, e)| {
-                                    let (label, icn) = (e.label, e.icon);
+                                    let (label, icn) = (e.label.clone(), e.icon);
                                     let cmd = e.cmd.clone();
                                     div()
                                         .id(ElementId::NamedInteger("pal".into(), *i as u64))
@@ -292,6 +356,7 @@ impl AppView {
                             .child(match tab {
                                 3 => self.appearance_settings(cx).into_any_element(),
                                 2 => self.sound_settings(cx).into_any_element(),
+                                1 => self.playback_settings(cx).into_any_element(),
                                 0 => self.account_settings(cx).into_any_element(),
                                 _ => {
                                     let t = self.theme();
@@ -306,7 +371,8 @@ impl AppView {
             )
     }
 
-    fn sound_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Playback tab: transition engine (moved from Sound per the settings plan).
+    fn playback_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         use fastube_audio::Style;
         let t = self.theme();
         let tr = self.transition;
@@ -324,7 +390,7 @@ impl AppView {
                 div()
                     .text_size(px(13.))
                     .text_color(t.fg3())
-                    .child("Settings > Sound"),
+                    .child("Settings > Playback"),
             )
             // transition style pills
             .child(
@@ -474,6 +540,98 @@ impl AppView {
                     ),
             )
             // quick switch mirror (read-only)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .text_color(t.fg())
+                            .child("Quick switch"),
+                    )
+                    .child(div().text_size(px(12.5)).text_color(t.fg2()).child(format!(
+                        "A: {}    B: {}    (Shift+Down flips)",
+                        self.device_pins[0].as_deref().unwrap_or("-"),
+                        self.device_pins[1].as_deref().unwrap_or("-"),
+                    ))),
+            )
+    }
+
+    /// Sound tab: output devices + the quick-switch mirror.
+    fn sound_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let outputs: Vec<(String, bool)> = self
+            .audio
+            .as_ref()
+            .and_then(|e| e.output_devices().ok())
+            .map(|list| list.into_iter().map(|d| (d.name, d.is_default)).collect())
+            .unwrap_or_default();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child("Settings > Sound"),
+            )
+            .child(
+                div()
+                    .text_size(px(13.5))
+                    .text_color(t.fg())
+                    .child("Output devices"),
+            )
+            .child(if outputs.is_empty() {
+                div()
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child("Launch with --file for audio (no engine this run).")
+                    .into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .children(
+                        outputs
+                            .iter()
+                            .enumerate()
+                            .map(|(i, (name, is_default))| {
+                                let name_click = name.clone();
+                                div()
+                                    .id(ElementId::NamedInteger("snddev".into(), i as u64))
+                                    .cursor_pointer()
+                                    .px(px(10.))
+                                    .py(px(7.))
+                                    .rounded(px(8.))
+                                    .text_size(px(12.5))
+                                    .text_color(t.fg2())
+                                    .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let Some(eng) = this.audio.as_ref() else {
+                                            this.toast("No audio engine");
+                                            cx.notify();
+                                            return;
+                                        };
+                                        match eng.switch_device_by_name(&name_click) {
+                                            Ok(()) => this.toast(format!("Output: {name_click}")),
+                                            Err(e) => this.toast(format!("Switch failed: {e}")),
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(if *is_default {
+                                        format!("{name}  (default)")
+                                    } else {
+                                        name.clone()
+                                    })
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                    .into_any_element()
+            })
             .child(
                 div()
                     .flex()
