@@ -404,8 +404,17 @@ impl AppView {
         self.toast(format!("Accent: {}", self.accent.name()));
     }
 
-    pub fn set_mode(&mut self, mode: ThemeMode) {
+    pub fn set_mode(&mut self, mode: ThemeMode, cx: &mut App) {
         self.mode = mode;
+        // gpui-component paints inputs/pickers from its own global theme - keep both in sync.
+        gpui_kit::component::Theme::change(
+            match mode {
+                ThemeMode::Dark => gpui_kit::component::ThemeMode::Dark,
+                ThemeMode::Light => gpui_kit::component::ThemeMode::Light,
+            },
+            None,
+            cx,
+        );
         self.toast(match mode {
             ThemeMode::Dark => "Dark theme",
             ThemeMode::Light => "Light theme",

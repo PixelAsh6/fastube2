@@ -879,11 +879,14 @@ fn theme_pill(
         .when(!on, |s| s.bg(t.raised()).text_color(t.fg2()))
         .hover(move |s| s.bg(t.hover()))
         .on_click(cx.listener(move |this, _, _, cx| {
-            this.set_mode(if label == "Dark" {
-                crate::theme::ThemeMode::Dark
-            } else {
-                crate::theme::ThemeMode::Light
-            });
+            this.set_mode(
+                if label == "Dark" {
+                    crate::theme::ThemeMode::Dark
+                } else {
+                    crate::theme::ThemeMode::Light
+                },
+                cx,
+            );
             cx.notify();
         }))
         .child(label)

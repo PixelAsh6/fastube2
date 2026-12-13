@@ -435,7 +435,8 @@ impl AppView {
             })
             .when(!enabled, |s| s.opacity(0.35))
             .on_click(on)
-            .child(ic(icon_name, 17., rgba(0x00000000)))
+            // GPUI svg paints only from the color set ON the svg element; pass it explicitly.
+            .child(ic(icon_name, 17., if enabled { t.fg2() } else { t.fg3() }))
     }
 
     fn cap_btn(
@@ -457,7 +458,7 @@ impl AppView {
             .text_color(t.fg2())
             .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
             .on_click(on)
-            .child(ic(icon_name, 13., rgba(0x00000000)))
+            .child(ic(icon_name, 13., t.fg2()))
     }
 
     // ---------- player bar ----------
@@ -775,7 +776,11 @@ impl AppView {
             .text_color(if lit { t.accent_a() } else { rgba(0xFFFFFFC2) })
             .hover(|s| s.bg(rgba(0xFFFFFF26)))
             .on_click(on)
-            .child(ic(icon_name, 14., rgba(0x00000000)))
+            .child(ic(
+                icon_name,
+                14.,
+                if lit { t.accent_a() } else { rgba(0xFFFFFFC2) },
+            ))
     }
 
     fn pbtn(
@@ -797,6 +802,10 @@ impl AppView {
             .text_color(if lit { t.accent_a() } else { rgba(0xFFFFFFD9) })
             .hover(|s| s.bg(rgba(0xFFFFFF26)).text_color(rgba(0xFFFFFFFF)))
             .on_click(on)
-            .child(ic(icon_name, 17., rgba(0x00000000)))
+            .child(ic(
+                icon_name,
+                17.,
+                if lit { t.accent_a() } else { rgba(0xFFFFFFD9) },
+            ))
     }
 }

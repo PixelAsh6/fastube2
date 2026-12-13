@@ -94,6 +94,8 @@ fn audio_playlist_from_args() -> Vec<PathBuf> {
 fn main() {
     application().with_assets(Assets).run(|cx: &mut App| {
         init(cx);
+        // gpui-component paints its Inputs from its own global theme; default is light.
+        gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
         let _ = cx.text_system().add_fonts(vec![
             Cow::Borrowed(assets::FONT_SEMIBOLD),
             Cow::Borrowed(assets::FONT_BOLD),
