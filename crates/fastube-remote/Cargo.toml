@@ -8,6 +8,7 @@ description = "FasTUBE LAN remote: axum control server, embedded page, QR, mDNS 
 
 [dependencies]
 fastube-proto = { path = "../fastube-proto" }
+fastube-group = { path = "../fastube-group" }
 # LAN control server. Workspace is thread-based: the server owns a dedicated tokio
 # runtime inside its thread and bridges to the UI over std mpsc.
 axum = { version = "0.8", features = ["ws"] }

@@ -2051,6 +2051,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "fast_qr",
+ "fastube-group",
  "fastube-proto",
  "futures-util",
  "mdns-sd",

@@ -31,6 +31,9 @@ struct AppState {
     token: String,
     commands: Mutex<Sender<Frame>>,
     broadcast: tokio::sync::broadcast::Sender<Frame>,
+    /// Host-authoritative room: permissions enforced server-side so the UI only
+    /// ever sees effects it should act on.
+    room: Mutex<fastube_group::RoomState>,
 }
 
 /// Starts the server thread. Fails when the port bind does (firewall etc.).
@@ -52,6 +55,7 @@ pub fn start() -> Result<RemoteHandle, String> {
         token: token.clone(),
         commands: Mutex::new(cmd_tx),
         broadcast: broadcast.clone(),
+        room: Mutex::new(fastube_group::RoomState::host("Nothing playing", "")),
     });
 
     // Bind first so the URL is known before returning.
@@ -168,9 +172,57 @@ async fn ws_upgrade(
     ws.on_upgrade(move |socket| ws_loop(socket, state))
 }
 
+/// Join registers the member; guest frames go through the room state machine. Returns
+/// the effects the transport layer must run.
+fn route_frame(
+    state: &AppState,
+    member_id: &mut Option<String>,
+    frame: Frame,
+) -> Vec<fastube_group::Effect> {
+    match frame {
+        Frame::Join { id, name } => {
+            let mut room = state.room.lock().expect("room lock");
+            let outcome = room.add_member(fastube_group::Member::guest(id.clone(), name));
+            match outcome {
+                Ok(()) => {
+                    *member_id = Some(id);
+                    vec![fastube_group::Effect::Broadcast(broadcast_room_snapshot(
+                        &room,
+                    ))]
+                }
+                Err(e) => {
+                    eprintln!("remote join rejected: {e}");
+                    vec![]
+                }
+            }
+        }
+        frame if member_id.is_some() => {
+            let mut room = state.room.lock().expect("room lock");
+            room.apply_guest_frame(member_id.as_deref().unwrap_or(""), frame)
+        }
+        // Control before joining is dropped (the page always joins first).
+        _ => vec![],
+    }
+}
+
+/// The host's own view of the room, for guests.
+fn broadcast_room_snapshot(room: &fastube_group::RoomState) -> Frame {
+    Frame::Snapshot {
+        playing: room.playing,
+        position_secs: room.position_secs,
+        duration_secs: room.duration_secs,
+        title: room.title.clone(),
+        artist: room.artist.clone(),
+        queue: room.queue.clone(),
+        members: room.members.iter().map(|m| m.name.clone()).collect(),
+    }
+}
+
 async fn ws_loop(socket: WebSocket, state: Arc<AppState>) {
     let (mut sink, mut stream) = socket.split();
     let mut bcast = state.broadcast.subscribe();
+    // Which member id this connection claimed via Join (None = not joined yet).
+    let mut member_id: Option<String> = None;
     loop {
         tokio::select! {
             // Phone -> PC control frames.
@@ -179,11 +231,33 @@ async fn ws_loop(socket: WebSocket, state: Arc<AppState>) {
                     Some(Ok(Message::Binary(bytes))) => {
                         match decode(&bytes) {
                             Ok(frame) => {
-                                let _ = state
-                                    .commands
-                                    .lock()
-                                    .expect("commands lock")
-                                    .send(frame);
+                                for effect in route_frame(&state, &mut member_id, frame) {
+                                    match effect {
+                                        fastube_group::Effect::Broadcast(f) => {
+                                            let _ = state.broadcast.send(f);
+                                        }
+                                        fastube_group::Effect::Reject(_, reason) => {
+                                            eprintln!("remote reject: {reason}");
+                                        }
+                                        other => {
+                                            // Transport effects ride the same channel
+                                            // the UI already drains.
+                                            let frame = match other {
+                                                fastube_group::Effect::Play => Frame::Play,
+                                                fastube_group::Effect::Pause => Frame::Pause,
+                                                fastube_group::Effect::SeekTo(s) => Frame::Seek { position_secs: s },
+                                                fastube_group::Effect::Volume(v) => Frame::Volume { percent: v },
+                                                fastube_group::Effect::Jump(i) => Frame::JumpQueue { index: i },
+                                                _ => continue,
+                                            };
+                                            let _ = state
+                                                .commands
+                                                .lock()
+                                                .expect("commands lock")
+                                                .send(frame);
+                                        }
+                                    }
+                                }
                             }
                             // Oversized/malformed frames drop the connection.
                             Err(_) => break,
@@ -210,6 +284,12 @@ async fn ws_loop(socket: WebSocket, state: Arc<AppState>) {
                 }
             }
         }
+    }
+    // Disconnect: drop the member from the room and tell everyone.
+    if let Some(id) = member_id {
+        state.room.lock().expect("room lock").remove_member(&id);
+        let room = state.room.lock().expect("room lock");
+        let _ = state.broadcast.send(broadcast_room_snapshot(&room));
     }
 }
 
