@@ -192,8 +192,9 @@ impl AppView {
                         .iter()
                         .enumerate()
                         .map(|(i, (a, b))| {
-                            let on = cx.listener(|this, _, _, cx| {
-                                this.toast("Playing (M2 wires real playback)");
+                            let slot = i;
+                            let on = cx.listener(move |this, _, _, cx| {
+                                this.play_local_slot(slot);
                                 cx.notify();
                             });
                             self.mix_row(i, a, b.to_string(), Box::new(on))
@@ -238,8 +239,9 @@ impl AppView {
                         .rev()
                         .enumerate()
                         .map(|(i, (a, b))| {
-                            let on = cx.listener(|this, _, _, cx| {
-                                this.toast("Playing (M2 wires real playback)");
+                            let slot = 8 + i;
+                            let on = cx.listener(move |this, _, _, cx| {
+                                this.play_local_slot(slot);
                                 cx.notify();
                             });
                             self.mix_row(i + 8, a, b.to_string(), Box::new(on))

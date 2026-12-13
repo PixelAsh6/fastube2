@@ -3,7 +3,7 @@
 
 use crate::appview::AppView;
 use crate::assets::icon;
-use crate::state::{NOW_PLAYING, Route};
+use crate::state::Route;
 use crate::theme::darken;
 use gpui::prelude::*;
 use gpui::{
@@ -22,42 +22,56 @@ pub fn fmt_secs(s: f64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
-/// Brand mark drawn from GPUI primitives: GPUI's svg stack masks everything to ONE color, so
-/// the multi-color logo cannot be an svg. Two purple circles + white pill + white triangle.
+/// Flexible empty region of the custom title bars: click-drag moves the window (GPUI draws
+/// no native caption area; the drag region must be explicit).
+fn drag_spacer() -> impl IntoElement {
+    div().flex_1().min_w_0().h_full().on_mouse_down(
+        gpui::MouseButton::Left,
+        |_ev: &gpui::MouseDownEvent, window, _cx| {
+            window.start_window_move();
+        },
+    )
+}
+
+/// Brand mark per the reference: YouTube-shaped rounded rectangle, purple radial falloff
+/// faked with two nested rounded rects, white V glyph as a mono svg (GPUI masks svgs to
+/// one color, so the glyph carries all white shapes in a single path set).
 pub fn logo_mark(size: f32) -> impl IntoElement {
-    let pill_w = size * 0.56;
-    let pill_h = size * 0.36;
-    let tri_w = size * 0.20;
+    let w = size * 1.35;
+    let h = size;
     div()
         .relative()
-        .size(px(size))
-        .child(div().absolute().inset_0().rounded_full().bg(rgb(0x3B0F6B)))
+        .w(px(w))
+        .h(px(h))
         .child(
             div()
                 .absolute()
-                .top(px(size * 0.11))
-                .left(px(size * 0.11))
-                .size(px(size * 0.78))
-                .rounded_full()
-                .bg(rgb(0x8B3FE8)),
+                .inset_0()
+                .rounded(px(h * 0.30))
+                .bg(rgb(0x4A1A8C)),
         )
         .child(
             div()
                 .absolute()
-                .top(px((size - pill_h) / 2.0))
-                .left(px((size - pill_w) / 2.0))
-                .w(px(pill_w))
-                .h(px(pill_h))
-                .rounded_full()
-                .border_2()
-                .border_color(rgb(0xFFFFFF))
+                .left(px(w * 0.13))
+                .top(px(h * 0.13))
+                .w(px(w * 0.74))
+                .h(px(h * 0.74))
+                .rounded(px(h * 0.22))
+                .bg(rgb(0x9B4DF0)),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(
                     svg()
-                        .path(SharedString::from("icons/tri-down.svg"))
-                        .size(px(tri_w))
+                        .path(SharedString::from("icons/fastube-glyph.svg"))
+                        .w(px(w * 0.52))
+                        .h(px(h * 0.62))
                         .text_color(rgb(0xFFFFFF)),
                 ),
         )
@@ -221,6 +235,7 @@ impl AppView {
                         .child("FasTUBE"),
                 )
             })
+            .child(drag_spacer())
     }
 
     fn nav_item(
@@ -423,7 +438,7 @@ impl AppView {
                                     }))
                                     .child(ic("user", 13., rgba(0xFFFFFFFF))),
                             )
-                            .child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(t.line()))
+                            .child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(rgba(0xFFFFFF40)))
                             .child(self.cap_btn(
                                 "cap-min",
                                 "minus",
@@ -456,7 +471,6 @@ impl AppView {
         enabled: bool,
         on: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
     ) -> impl IntoElement {
-        let t = self.theme();
         div()
             .id(id)
             .cursor_pointer()
@@ -465,14 +479,23 @@ impl AppView {
             .flex()
             .items_center()
             .justify_center()
-            .text_color(t.fg2())
+            .text_color(rgba(0xFFFFFFD9))
             .when(enabled, |s| {
-                s.hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+                s.hover(move |s| s.bg(rgba(0xFFFFFF26)).text_color(rgba(0xFFFFFFFF)))
             })
             .when(!enabled, |s| s.opacity(0.35))
             .on_click(on)
             // GPUI svg paints only from the color set ON the svg element; pass it explicitly.
-            .child(ic(icon_name, 17., if enabled { t.fg2() } else { t.fg3() }))
+            // White-ish (not fg2 grey): the top bar sits on the bright accent gradient.
+            .child(ic(
+                icon_name,
+                17.,
+                if enabled {
+                    rgba(0xFFFFFFD9)
+                } else {
+                    rgba(0xFFFFFF4D)
+                },
+            ))
     }
 
     fn cap_btn(
@@ -524,7 +547,7 @@ impl AppView {
                     .left_0()
                     .right_0()
                     .h(px(3.))
-                    .bg(rgba(0xFFFFFF2E))
+                    .bg(rgba(0xFFFFFF40))
                     .child(
                         div()
                             .h_full()
@@ -561,7 +584,7 @@ impl AppView {
                 div()
                     .h_full()
                     .w_full()
-                    .px(px(16.))
+                    .px(px(24.))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -582,7 +605,8 @@ impl AppView {
                                     .rounded(px(8.))
                                     .bg(rgb(0x0F3B52)),
                             )
-                            .child(
+                            .child({
+                                let (title, artist) = self.now_playing_label();
                                 div()
                                     .min_w_0()
                                     .flex()
@@ -592,16 +616,16 @@ impl AppView {
                                             .text_size(px(14.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .truncate()
-                                            .child(NOW_PLAYING.0),
+                                            .child(title),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.))
                                             .text_color(rgba(0xFFFFFF9E))
                                             .truncate()
-                                            .child(NOW_PLAYING.1),
-                                    ),
-                            )
+                                            .child(artist),
+                                    )
+                            })
                             .child(
                                 div()
                                     .flex_none()
@@ -648,7 +672,7 @@ impl AppView {
                                 "skip-back",
                                 false,
                                 cx.listener(|this, _, _, cx| {
-                                    this.audio_seek_frac(0.);
+                                    this.audio_prev();
                                     cx.notify();
                                 }),
                             ))
@@ -674,7 +698,7 @@ impl AppView {
                                 "skip-fwd",
                                 false,
                                 cx.listener(|this, _, _, cx| {
-                                    this.toast("Next (M2)");
+                                    this.audio_next();
                                     cx.notify();
                                 }),
                             ))
@@ -719,7 +743,7 @@ impl AppView {
                                     .w(px(110.))
                                     .h(px(4.))
                                     .rounded(px(2.))
-                                    .bg(rgba(0xFFFFFF33))
+                                    .bg(rgba(0xFFFFFF4D))
                                     .relative()
                                     .child(
                                         div()

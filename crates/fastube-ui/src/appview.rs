@@ -1,13 +1,13 @@
 // The root view: state, actions, and the frame composition.
 
 use crate::palette_cmd::Cmd;
-use crate::state::{Clock, Route, Toast, history_push};
+use crate::state::{Clock, NOW_PLAYING, Route, Toast, history_push};
 use crate::theme::{Accent, Theme, ThemeMode};
 use fastube_audio::{AudioEngine, Event as AudioEvent, SmtcButton};
 use gpui::prelude::*;
 use gpui::{
-    App, Context, Entity, KeyBinding, Render, Window, actions, div, linear_color_stop,
-    linear_gradient,
+    App, Context, Entity, FocusHandle, Focusable, KeyBinding, Render, Window, actions, div,
+    linear_color_stop, linear_gradient,
 };
 use gpui_kit::component::input::InputState;
 use std::path::PathBuf;
@@ -15,6 +15,14 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 actions!(fastube, [OpenPalette, CloseOverlay, SwitchOutputAB]);
+
+/// How an open should hand the transition engine: a user-initiated switch may crossfade,
+/// an end-of-track auto-advance must not fade in from a drained ring.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OpenStyle {
+    Fading,
+    Gapless,
+}
 
 pub struct AppView {
     // navigation
@@ -61,6 +69,15 @@ pub struct AppView {
     pub search: Entity<InputState>,
     pub filter: Entity<InputState>,
     pub pal_input: Entity<InputState>,
+    // Keybindings dispatch through the focus path: without a focused handle, Ctrl+K and
+    // Esc never fire (found by the UI audit; the bindings existed but nothing had focus).
+    pub focus: FocusHandle,
+}
+
+impl Focusable for AppView {
+    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
 }
 
 impl AppView {
@@ -82,6 +99,8 @@ impl AppView {
             None => (None, None),
         };
         let first_track = playlist.first().cloned();
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
         // SMTC: bind the OS transport controls to this window (engine-only, --file mode).
         let smtc_btns = if let Some(eng) = audio.as_ref() {
             // Explicit trait call: the inherent window_handle() returns AnyWindowHandle.
@@ -141,6 +160,7 @@ impl AppView {
             search,
             filter,
             pal_input,
+            focus,
         };
         // M2 golden path: --file <path-or-folder> opens the first track immediately.
         if let Some(eng) = view.audio.as_ref()
@@ -201,6 +221,102 @@ impl AppView {
         }
     }
 
+    /// Current track label from the local playlist file name ("Artist - Title.ext" is the
+    /// yt-dlp download convention; anything else shows the bare file stem).
+    pub fn now_playing_label(&self) -> (String, String) {
+        match self.audio_playlist.get(self.audio_idx) {
+            Some(path) => {
+                let stem = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                match stem.split_once(" - ") {
+                    Some((artist, title)) => (title.trim().to_string(), artist.trim().to_string()),
+                    None => (stem.clone(), String::new()),
+                }
+            }
+            None => (NOW_PLAYING.0.to_string(), NOW_PLAYING.1.to_string()),
+        }
+    }
+
+    /// Interim until real cover art (M3/M4): each track change cycles the accent pair, which
+    /// exercises the 450ms crossfade the art-palette will drive.
+    fn cycle_accent_for_track(&mut self) {
+        self.set_accent(self.accent.next());
+    }
+
+    fn open_slot(&mut self, idx: usize, style: OpenStyle) {
+        let len = self.audio_playlist.len();
+        if len == 0 {
+            self.toast("Launch with --file <folder> for local playback");
+            return;
+        }
+        let Some(eng) = self.audio.as_ref() else {
+            self.toast("No audio engine (launch with --file)");
+            return;
+        };
+        let idx = idx % len;
+        let path = self.audio_playlist[idx].clone();
+        if style == OpenStyle::Gapless {
+            use fastube_audio::{Style, Transition};
+            eng.set_transition(Transition {
+                style: Style::Gapless,
+                ..Transition::default()
+            });
+        }
+        let opened = eng.open_file(&path);
+        if style == OpenStyle::Gapless {
+            use fastube_audio::Transition;
+            eng.set_transition(Transition::default());
+        }
+        match opened {
+            Ok(()) => {
+                self.audio_idx = idx;
+                self.cycle_accent_for_track();
+                let stem = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.toast(format!("Playing {stem}"));
+            }
+            Err(e) => self.toast(format!("Open failed: {e}")),
+        }
+    }
+
+    /// Clicking a mix/cover tile: plays that slot from the local playlist (fixtures become
+    /// real catalog entries in M4).
+    pub fn play_local_slot(&mut self, slot: usize) {
+        self.open_slot(slot, OpenStyle::Fading);
+    }
+
+    /// Manual next: wraps, keeps the user's transition config (may crossfade).
+    pub fn audio_next(&mut self) {
+        let len = self.audio_playlist.len();
+        if len == 0 {
+            self.toast("Next (launch with --file)");
+            return;
+        }
+        let next = (self.audio_idx + 1) % len;
+        self.open_slot(next, OpenStyle::Fading);
+    }
+
+    /// Manual previous: restart if more than 3 s in, else the previous track.
+    pub fn audio_prev(&mut self) {
+        let len = self.audio_playlist.len();
+        if len == 0 {
+            self.toast("Previous (launch with --file)");
+            return;
+        }
+        if let Some(eng) = self.audio.as_ref()
+            && eng.position_secs() > 3.0
+        {
+            eng.seek_secs(0.0);
+            return;
+        }
+        let prev = (self.audio_idx + len - 1) % len;
+        self.open_slot(prev, OpenStyle::Gapless);
+    }
+
     /// TrackEnded: advance in the --file playlist or stop. Auto-advance hard-opens (gapless
     /// sequential play); the crossfade is for manual mid-play switches, not for fading in
     /// from an already-drained track.
@@ -210,21 +326,7 @@ impl AppView {
         };
         let next = self.audio_idx + 1;
         if next < self.audio_playlist.len() {
-            let path = self.audio_playlist[next].clone();
-            use fastube_audio::{Style, Transition};
-            eng.set_transition(Transition {
-                style: Style::Gapless,
-                ..Transition::default()
-            });
-            let opened = eng.open_file(&path);
-            eng.set_transition(Transition::default());
-            match opened {
-                Ok(()) => {
-                    self.audio_idx = next;
-                    self.toast(format!("Playing {}", track_label(&path)));
-                }
-                Err(e) => self.toast(format!("Open failed: {e}")),
-            }
+            self.open_slot(next, OpenStyle::Gapless);
         } else {
             eng.pause();
             self.toast("Playlist finished");
@@ -494,6 +596,7 @@ impl Render for AppView {
             .relative()
             .flex()
             .flex_col()
+            .track_focus(&self.focus)
             .bg(t.bg())
             .text_color(t.fg())
             .on_action(cx.listener(|this, _: &OpenPalette, _, cx| {

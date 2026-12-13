@@ -49,6 +49,7 @@ const FILES: &[(&str, &[u8])] = files! {
     "icons/square.svg" => "icons/square.svg",
     "icons/qr.svg" => "icons/qr.svg",
     "icons/tri-down.svg" => "icons/tri-down.svg",
+    "icons/fastube-glyph.svg" => "icons/fastube-glyph.svg",
     "fonts/Figtree-600.ttf" => "fonts/Figtree-600.ttf",
     "fonts/Figtree-700.ttf" => "fonts/Figtree-700.ttf",
 };
