@@ -223,8 +223,17 @@ impl AppView {
     /// Real home feed: one wrapped tile row per carousel section from WEB_REMIX.
     fn feed_sections(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let sections = self.home_feed.clone().unwrap_or_default();
+        self.feed_sections_from(&sections, cx)
+    }
+
+    /// The same carousel row renderer over any section list (home feed, library feed).
+    fn feed_sections_from(
+        &self,
+        sections: &[(String, Vec<crate::appview::FeedItem>)],
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let mut rows = Vec::new();
-        for (title, items) in &sections {
+        for (title, items) in sections {
             rows.push(self.feed_section_row(title, items, cx));
         }
         div().flex().flex_col().gap(px(14.)).children(rows)
@@ -431,14 +440,8 @@ impl AppView {
 
     pub fn library(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
-        let tabs = [
-            "Playlists",
-            "Liked songs",
-            "Albums",
-            "Artists",
-            "History",
-            "Downloads",
-        ];
+        let signed_in = self.signed_in;
+        let tabs = ["Playlists", "Liked songs", "Albums", "Artists", "History"];
         div()
             .p(px(24.))
             .flex()
@@ -450,11 +453,25 @@ impl AppView {
                         .enumerate()
                         .map(|(i, tab)| {
                             let tab = *tab;
-                            let on = cx.listener(move |this, _, _, cx| {
-                                this.toast(format!("{}: filled in M4", tab));
-                                cx.notify();
+                            let on_tab = i == self.library_tab && tab == "Playlists";
+                            let on = cx.listener(move |this, _, _, _cx| match tab {
+                                "Playlists" => {
+                                    this.library_tab = 0;
+                                    if this.signed_in && this.library_feed.is_none() {
+                                        this.fetch_library();
+                                    }
+                                }
+                                "Liked songs" => {
+                                    if this.signed_in {
+                                        this.open_playlist("FEmusic_liked_videos".to_string());
+                                    } else {
+                                        this.toast("Sign in to see your liked songs");
+                                    }
+                                }
+                                other => {
+                                    this.toast(format!("{other}: later this milestone"));
+                                }
                             });
-                            let on_tab = i == 0;
                             div()
                                 .id(ElementId::NamedInteger("libtab".into(), i as u64))
                                 .cursor_pointer()
@@ -473,21 +490,46 @@ impl AppView {
                         .collect::<Vec<_>>(),
                 ),
             )
-            .child(
-                div().flex().flex_wrap().gap(px(14.)).children(
-                    crate::state::playlists()
-                        .iter()
-                        .enumerate()
-                        .map(|(i, p)| {
-                            let on = cx.listener(|this, _, _, cx| {
-                                this.toast("Your playlists arrive with sign-in (M4)");
-                                cx.notify();
-                            });
-                            self.card(i, p.name, format!("{} - {}", p.owner, p.meta), Box::new(on))
+            .child(match self.library_feed.as_ref() {
+                Some(sections) if !sections.is_empty() => {
+                    self.feed_sections_from(sections, cx).into_any_element()
+                }
+                _ => {
+                    let hint = if signed_in {
+                        "Loading your library..."
+                    } else {
+                        "Sign in (Settings > Account) to see your playlists, liked songs and more."
+                    };
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(14.))
+                        .when(!signed_in, |s| {
+                            s.children(
+                                crate::state::playlists()
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, p)| {
+                                        let on = cx.listener(|this, _, _, cx| {
+                                            this.toast("Your playlists arrive with sign-in");
+                                            cx.notify();
+                                        });
+                                        self.card(
+                                            i,
+                                            p.name,
+                                            format!("{} - {}", p.owner, p.meta),
+                                            Box::new(on),
+                                        )
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )
                         })
-                        .collect::<Vec<_>>(),
-                ),
-            )
+                        .when(signed_in, |s| {
+                            s.child(div().text_size(px(13.)).text_color(t.fg3()).child(hint))
+                        })
+                        .into_any_element()
+                }
+            })
     }
 
     /// Real playlist/album page: browsed header + clickable rows with the

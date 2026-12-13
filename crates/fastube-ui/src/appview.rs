@@ -26,6 +26,7 @@ pub type FeedEvent = Result<Vec<FeedSection>, String>;
 pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
 /// Ok(true) = signed in, Ok(false) = cancelled, Err = helper failed.
 pub type SigninEvent = Result<bool, String>;
+pub type LibraryEvent = Result<Vec<FeedSection>, String>;
 
 /// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
 pub struct ResolveChannels {
@@ -36,6 +37,7 @@ pub struct ResolveChannels {
     pub feed: (Sender<FeedEvent>, Receiver<FeedEvent>),
     pub playlist: (Sender<PlaylistEvent>, Receiver<PlaylistEvent>),
     pub signin: (Sender<SigninEvent>, Receiver<SigninEvent>),
+    pub library: (Sender<LibraryEvent>, Receiver<LibraryEvent>),
 }
 
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
@@ -82,6 +84,10 @@ pub struct AppView {
     pub signin_tx: Option<Sender<SigninEvent>>,
     pub signin_rx: Option<Receiver<SigninEvent>>,
     pub signed_in: bool,
+    pub library_tx: Option<Sender<LibraryEvent>>,
+    pub library_rx: Option<Receiver<LibraryEvent>>,
+    pub library_feed: Option<Vec<FeedSection>>,
+    pub library_tab: usize,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -143,6 +149,7 @@ impl AppView {
             feed: (feed_tx, feed_rx),
             playlist: (playlist_tx, playlist_rx),
             signin: (signin_tx, signin_rx),
+            library: (library_tx, library_rx),
         } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -221,6 +228,10 @@ impl AppView {
             signin_tx: Some(signin_tx),
             signin_rx: Some(signin_rx),
             signed_in,
+            library_tx: Some(library_tx),
+            library_rx: Some(library_rx),
+            library_feed: None,
+            library_tab: 0,
             playlist_loading: false,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
@@ -552,6 +563,76 @@ impl AppView {
         }
     }
 
+    /// Signed-in library landing (playlists / albums / artists carousels).
+    pub fn fetch_library(&mut self) {
+        let Some(library_tx) = self.library_tx.clone() else {
+            return;
+        };
+        std::thread::Builder::new()
+            .name("fastube-library".into())
+            .spawn(move || match fastube_core::innertube::browse_library() {
+                Ok(sections) => {
+                    let mut cover_budget = 15usize;
+                    let out: Vec<FeedSection> = sections
+                        .into_iter()
+                        .map(|section| {
+                            let items: Vec<FeedItem> = section
+                                .items
+                                .into_iter()
+                                .take(12)
+                                .map(|meta| {
+                                    let bytes = if cover_budget > 0 {
+                                        meta.cover_url
+                                            .as_deref()
+                                            .and_then(fastube_core::images::fetch_cover)
+                                    } else {
+                                        None
+                                    };
+                                    if bytes.is_some() {
+                                        cover_budget -= 1;
+                                    }
+                                    (meta, bytes)
+                                })
+                                .collect();
+                            (section.title, items)
+                        })
+                        .collect();
+                    library_tx.send(Ok(out)).ok();
+                }
+                Err(e) => {
+                    library_tx.send(Err(e)).ok();
+                }
+            })
+            .ok();
+    }
+
+    /// Drains the signed-in library feed into render state.
+    fn drain_library_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.library_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(sections) => {
+                    for (_, items) in &sections {
+                        for (meta, bytes) in items {
+                            if let (Some(url), Some(bytes)) = (meta.cover_url.as_deref(), bytes) {
+                                self.art.store_url_bytes(url, bytes);
+                            }
+                        }
+                    }
+                    self.library_feed = Some(sections);
+                }
+                Err(e) => {
+                    eprintln!("library unavailable: {e}");
+                }
+            }
+        }
+    }
+
     /// Cover bytes from any worker thread land in the art cache, keyed by URL.
     fn drain_cover_events(&mut self) {
         let mut covers = Vec::new();
@@ -652,6 +733,10 @@ impl AppView {
                 Ok(true) => {
                     self.signed_in = true;
                     self.toast("Signed in to YouTube");
+                    // User-private content becomes fetchable now.
+                    if self.library_feed.is_none() {
+                        self.fetch_library();
+                    }
                 }
                 Ok(false) => {} // window closed without a session
                 Err(e) => self.toast(format!("Sign in failed: {e}")),
@@ -918,6 +1003,10 @@ impl AppView {
     }
 
     pub fn navigate(&mut self, route: Route) {
+        // Library content is user-private: fetch once a session exists, on first visit.
+        if route == Route::Library && self.library_feed.is_none() && self.signed_in {
+            self.fetch_library();
+        }
         history_push(&mut self.history, &mut self.hist_pos, route);
     }
 
@@ -1121,6 +1210,7 @@ impl Render for AppView {
         self.drain_playlist_events();
         self.drain_cover_events();
         self.drain_signin_events();
+        self.drain_library_events();
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();

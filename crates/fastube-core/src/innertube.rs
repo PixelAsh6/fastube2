@@ -127,6 +127,17 @@ pub fn browse_home() -> Result<Vec<crate::models::HomeSection>, String> {
     Ok(parse_home(&value))
 }
 
+/// Signed-in library landing: the user's playlists / albums / artists as carousels
+/// (same renderer shapes as the home feed, so the parser is shared).
+pub fn browse_library() -> Result<Vec<crate::models::HomeSection>, String> {
+    let body = serde_json::json!({
+        "browseId": "FEmusic_library_landing",
+        "context": context(),
+    });
+    let value = post("browse", &body)?;
+    Ok(parse_home(&value))
+}
+
 /// A playlist/album page (MPREbpf... / VL... ids work anonymously).
 pub fn browse_playlist(playlist_id: &str) -> Result<crate::models::PlaylistPage, String> {
     let body = serde_json::json!({

@@ -150,6 +150,7 @@ fn main() {
         let (feed_tx, feed_rx) = std::sync::mpsc::channel();
         let (playlist_tx, playlist_rx) = std::sync::mpsc::channel();
         let (signin_tx, signin_rx) = std::sync::mpsc::channel();
+        let (library_tx, library_rx) = std::sync::mpsc::channel();
         let hotkey_rx = hotkey_thread();
         open_window(opts, cx, |window, cx| {
             cx.new(|cx| {
@@ -167,6 +168,7 @@ fn main() {
                         feed: (feed_tx, feed_rx),
                         playlist: (playlist_tx, playlist_rx),
                         signin: (signin_tx, signin_rx),
+                        library: (library_tx, library_rx),
                     },
                 )
             })
