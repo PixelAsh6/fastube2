@@ -203,6 +203,87 @@ impl TrackSource {
     }
 }
 
+/// Extracts the embedded cover art (covr atom) from an m4a/mp4 file: moov/udta/meta/ilst/
+/// covr/data. Bounds-checked walk; returns the raw image bytes (jpeg or png).
+pub fn extract_cover(path: &Path) -> Option<Vec<u8>> {
+    let buf = std::fs::read(path).ok()?;
+    find_covr(&buf)
+}
+
+fn box_range(buf: &[u8], start: usize) -> Option<(usize, usize, usize)> {
+    // Returns (type_pos, content_start, content_end) for the box starting at `start`.
+    if start + 8 > buf.len() {
+        return None;
+    }
+    let size =
+        u32::from_be_bytes([buf[start], buf[start + 1], buf[start + 2], buf[start + 3]]) as usize;
+    let kind = &buf[start + 4..start + 8];
+    if kind == b"meta" {
+        // meta carries a 4-byte version/flags header before its children.
+        let cs = start + 12;
+        let end = if size == 0 {
+            buf.len()
+        } else {
+            (start + size).min(buf.len())
+        };
+        return Some((start + 4, cs, end));
+    }
+    let (cs, end) = if size == 1 {
+        if start + 16 > buf.len() {
+            return None;
+        }
+        let large = u64::from_be_bytes([
+            buf[start + 8],
+            buf[start + 9],
+            buf[start + 10],
+            buf[start + 11],
+            buf[start + 12],
+            buf[start + 13],
+            buf[start + 14],
+            buf[start + 15],
+        ]) as usize;
+        (start + 16, large.min(buf.len()))
+    } else if size == 0 {
+        (start + 8, buf.len())
+    } else {
+        (start + 8, (start + size).min(buf.len()))
+    };
+    Some((start + 4, cs, end))
+}
+
+fn find_box<'a>(buf: &'a [u8], range: (usize, usize), kind: &[u8; 4]) -> Option<(usize, usize)> {
+    let mut pos = range.0;
+    while pos + 8 <= range.1 {
+        let (type_pos, cs, end) = box_range(buf, pos)?;
+        if &buf[type_pos..type_pos + 4] == kind {
+            return Some((cs, end));
+        }
+        if end <= pos {
+            break;
+        }
+        pos = end;
+    }
+    None
+}
+
+fn find_covr(buf: &[u8]) -> Option<Vec<u8>> {
+    let (moov_cs, moov_end) = find_top_box(buf, b"moov")?;
+    let (udta_cs, udta_end) = find_box(buf, (moov_cs, moov_end), b"udta")?;
+    let (meta_cs, meta_end) = find_box(buf, (udta_cs, udta_end), b"meta")?;
+    let (ilst_cs, ilst_end) = find_box(buf, (meta_cs, meta_end), b"ilst")?;
+    let (covr_cs, covr_end) = find_box(buf, (ilst_cs, ilst_end), b"covr")?;
+    let (data_cs, data_end) = find_box(buf, (covr_cs, covr_end), b"data")?;
+    // data box: 4 bytes version/flags + 4 bytes reserved, then the payload.
+    if data_cs + 8 > data_end {
+        return None;
+    }
+    Some(buf[data_cs + 8..data_end].to_vec())
+}
+
+fn find_top_box(buf: &[u8], kind: &[u8; 4]) -> Option<(usize, usize)> {
+    find_box(buf, (0, buf.len()), kind)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,5 +389,33 @@ mod tests {
         while src.next_interleaved(&mut out).unwrap() {}
         // One past the end stays clean.
         assert!(!src.next_interleaved(&mut out).unwrap());
+    }
+
+    #[test]
+    fn extract_cover_walks_mp4_boxes() {
+        // Hand-build a minimal mp4: moov/udta/meta/ilst/covr/data with a fake 4-byte payload.
+        fn box_of(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+            let mut b = (payload.len() as u32 + 8).to_be_bytes().to_vec();
+            b.extend_from_slice(kind);
+            b.extend_from_slice(payload);
+            b
+        }
+        let payload = b"\xFF\xD8\xFF\xAA"; // jpeg-ish magic bytes
+        let data = {
+            let mut d = vec![0u8, 0, 0, 0]; // version/flags
+            d.extend_from_slice(&[0, 0, 0, 13]); // reserved type id
+            d.extend_from_slice(payload);
+            box_of(b"data", &d)
+        };
+        let covr = box_of(b"covr", &data);
+        let ilst = box_of(b"ilst", &covr);
+        let mut meta = vec![0u8, 0, 0, 0]; // version/flags header
+        meta.extend(ilst);
+        let meta = box_of(b"meta", &meta);
+        let udta = box_of(b"udta", &meta);
+        let moov = box_of(b"moov", &udta);
+        let mut file = box_of(b"ftyp", b"isom");
+        file.extend(moov);
+        assert_eq!(find_covr(&file).as_deref(), Some(&payload[..]));
     }
 }

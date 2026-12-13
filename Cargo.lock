@@ -1763,6 +1763,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-macros",
  "gpui-pre-platform",
+ "image",
  "raw-window-handle",
  "windows 0.62.2",
 ]
@@ -3650,6 +3651,7 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
+ "rgb",
  "tiff",
  "zune-core",
  "zune-jpeg",

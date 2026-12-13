@@ -74,6 +74,8 @@ pub struct AppView {
     pub focus: FocusHandle,
     /// Win32 HWND for the drag/maximize tricks (gpui leaves both unimplemented here).
     pub hwnd: isize,
+    /// Embedded cover art cache for the local playlist.
+    pub art: crate::art::ArtCache,
 }
 
 impl Focusable for AppView {
@@ -144,6 +146,7 @@ impl AppView {
             smtc_last_playing: false,
             smtc_meta_track: usize::MAX,
             hwnd,
+            art: crate::art::ArtCache::new(),
             volume: 35,
             muted: false,
             shuffle: false,

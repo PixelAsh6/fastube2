@@ -1,6 +1,7 @@
 // FasTUBE - fastube binary. M1: shell + theme engine over the wireframe fixtures.
 
 mod appview;
+mod art;
 mod assets;
 mod pages;
 mod palette_cmd;

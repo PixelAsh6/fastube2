@@ -613,13 +613,24 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .child(
-                                div()
-                                    .size(px(54.))
-                                    .flex_none()
-                                    .rounded(px(8.))
-                                    .bg(rgb(0x0F3B52)),
-                            )
+                            .child({
+                                let art = self
+                                    .audio_playlist
+                                    .get(self.audio_idx)
+                                    .and_then(|p| self.art.get(p));
+                                match art {
+                                    Some(img) => gpui::img(crate::art::source(img))
+                                        .size(px(54.))
+                                        .flex_none()
+                                        .rounded(px(8.))
+                                        .overflow_hidden(),
+                                    None => div()
+                                        .size(px(54.))
+                                        .flex_none()
+                                        .rounded(px(8.))
+                                        .bg(rgb(0x0F3B52)),
+                                }
+                            })
                             .child({
                                 let (title, artist) = self.now_playing_label();
                                 div()

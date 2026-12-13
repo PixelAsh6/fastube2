@@ -13,6 +13,7 @@ pub mod ring;
 pub mod smart;
 pub mod smtc;
 
+pub use decode::extract_cover;
 pub use engine::{AudioEngine, Event};
 pub use mix::{Style, Transition};
 pub use queue::{Queue, Section, Track};

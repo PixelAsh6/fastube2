@@ -16,6 +16,8 @@ gpui-kit = { version = "=0.13.0", default-features = true }
 fastube-audio = { path = "../fastube-audio" }
 # Same raw-window-handle line as gpui-pre: HWND extraction for SMTC.
 raw-window-handle = "0.6"
+# Cover art decode; version-aligned with gpui's own image crate so one copy is built.
+image = "0.25.1"
 # Window drag (gpui's start_window_move is an empty stub on this Windows backend) and the
 # maximize/restore toggle (gpui only maximizes). Vendored line, same as fastube-audio.
 windows = { version = "0.62.2", features = [

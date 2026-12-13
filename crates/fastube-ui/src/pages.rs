@@ -145,26 +145,6 @@ impl AppView {
     }
 
     pub fn home(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mixes = [
-            ("Medusa", "Aerozen - 2.2M plays"),
-            ("Desire", "Morris - 21M plays"),
-            ("You'll Never Find Me", "Korn - 23M plays"),
-            ("Criminal", "Smiley feat. Kaan - 2M plays"),
-            ("schimbari", "OSCAR, Stefan Costea - 8M plays"),
-            ("Tenebre Rosso Sangue", "KEYGEN CHURCH - 9M plays"),
-            ("Undeva in Balkani", "Puya - 87M plays"),
-            ("Sexy Bitch", "David Guetta - 1B plays"),
-        ];
-        let covers = [
-            ("Replay Mix", "Mix - YouTube Music"),
-            ("VALIDARE", "Song - Oscar"),
-            ("Change", "Song - Puya"),
-            ("RAMAS BUN", "Song - RAVA"),
-            ("Reaching into Infinity", "Song - Dragonforce"),
-            ("Buji", "Song - Azteca"),
-            ("Waterboy Freestyle", "Song - Oscar"),
-            ("Vampiri", "Song - Oscar"),
-        ];
         let t = self.theme();
         div()
             .p(px(24.))
@@ -185,6 +165,91 @@ impl AppView {
                         .collect::<Vec<_>>(),
                 ),
             )
+            .child(self.section_title("All time most listened"))
+            .child(self.local_tile_row(0, 5, cx))
+            .child(self.section_title("Discover mix"))
+            .child(self.local_tile_row(5, 10, cx))
+    }
+
+    /// One row of 5 tiles built from the local --file playlist (real names + embedded art).
+    fn local_tile_row(&self, start: usize, end: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let len = self.audio_playlist.len();
+        div()
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .children((start..end).map(|slot| {
+                let slot = if len == 0 { slot } else { slot % len };
+                let (title, artist) = match self.audio_playlist.get(slot) {
+                    Some(p) => {
+                        let stem = p
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        match stem.split_once(" - ") {
+                            Some((artist, title)) => {
+                                (title.trim().to_string(), artist.trim().to_string())
+                            }
+                            None => (stem, String::new()),
+                        }
+                    }
+                    None => ("Empty slot".to_string(), String::new()),
+                };
+                let art = self.audio_playlist.get(slot).and_then(|p| self.art.get(p));
+                let on = cx.listener(move |this, _, _, cx| {
+                    this.play_local_slot(slot);
+                    cx.notify();
+                });
+                div()
+                    .id(gpui::ElementId::NamedInteger("tile".into(), slot as u64))
+                    .cursor_pointer()
+                    .w(px(180.))
+                    .rounded(px(10.))
+                    .p(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .hover(move |s| s.bg(rgba(0xFFFFFF14)))
+                    .on_click(on)
+                    .child(match art {
+                        Some(img) => gpui::img(crate::art::source(img))
+                            .w_full()
+                            .aspect_ratio(1.0)
+                            .rounded(px(8.))
+                            .overflow_hidden(),
+                        None => div()
+                            .w_full()
+                            .aspect_ratio(1.0)
+                            .rounded(px(8.))
+                            .bg(rgb(0x0F3B52)),
+                    })
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .truncate()
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.fg2())
+                            .truncate()
+                            .child(artist),
+                    )
+            }))
+    }
+
+    #[allow(dead_code)]
+    fn old_home_fixture(&self, _cx: &mut Context<Self>) -> impl IntoElement {
+        let mixes = [
+            ("Medusa", "Aerozen - 2.2M plays"),
+            ("Desire", "Morris - 21M plays"),
+        ];
+        let t = self.theme();
+        div()
             .child(self.section_title("Song mixes"))
             .child(
                 div().flex().flex_wrap().gap(px(6.)).children(
@@ -192,12 +257,7 @@ impl AppView {
                         .iter()
                         .enumerate()
                         .map(|(i, (a, b))| {
-                            let slot = i;
-                            let on = cx.listener(move |this, _, _, cx| {
-                                this.play_local_slot(slot);
-                                cx.notify();
-                            });
-                            self.mix_row(i, a, b.to_string(), Box::new(on))
+                            self.mix_row(i, a, b.to_string(), Box::new(|_, _, _| {}))
                         })
                         .collect::<Vec<_>>(),
                 ),
