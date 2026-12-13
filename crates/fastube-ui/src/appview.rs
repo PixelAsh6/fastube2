@@ -125,6 +125,10 @@ pub struct AppView {
     pub spotify_signed_in: bool,
     pub signin_is_spotify: bool,
     pub spotify_link: Entity<InputState>,
+    // M8 LAN remote: server handle + last snapshot push cadence.
+    pub remote: Option<fastube_remote::RemoteHandle>,
+    pub remote_snapshot_last: Option<Instant>,
+    pub party_room_code: Option<String>,
     // M6 fullscreen: F toggles, Q animates the queue column in, Esc returns.
     pub fullscreen: bool,
     pub fs_queue: bool,
@@ -301,6 +305,9 @@ impl AppView {
             spotify_signed_in,
             signin_is_spotify: false,
             spotify_link,
+            remote: None,
+            remote_snapshot_last: None,
+            party_room_code: None,
             fullscreen: false,
             fs_queue: false,
             playlist_loading: false,
@@ -867,6 +874,108 @@ impl AppView {
                 },
             )
             .ok();
+    }
+
+    /// Start party: boots the LAN remote server and remembers the room code.
+    pub fn start_party(&mut self) {
+        if self.remote.is_some() {
+            self.devices_open = !self.devices_open;
+            return;
+        }
+        match fastube_remote::start() {
+            Ok(handle) => {
+                let code = fastube_proto::generate_room_code(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(1),
+                );
+                self.toast(format!("Party on: {}", handle.url));
+                self.party_room_code = Some(code);
+                self.remote = Some(handle);
+            }
+            Err(e) => self.toast(format!("Remote failed: {e}")),
+        }
+    }
+
+    /// Drains phone control frames + pushes snapshots at a 2 s cadence.
+    fn drain_remote(&mut self) {
+        if self.remote.is_none() {
+            return;
+        }
+        // Drain phase holds the borrow only inside this block; actions below mutate self.
+        let commands: Vec<fastube_proto::Frame> = {
+            let mut drained = Vec::new();
+            if let Some(handle) = self.remote.as_ref() {
+                while let Ok(f) = handle.commands.try_recv() {
+                    drained.push(f);
+                }
+            }
+            drained
+        };
+        for frame in commands {
+            match frame {
+                fastube_proto::Frame::Play => self.audio_toggle(),
+                fastube_proto::Frame::Pause => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.pause();
+                    }
+                }
+                fastube_proto::Frame::Next => self.audio_next(),
+                fastube_proto::Frame::Previous => self.audio_prev(),
+                fastube_proto::Frame::Seek { position_secs } => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.seek_secs(position_secs);
+                    }
+                }
+                fastube_proto::Frame::Volume { percent } => {
+                    self.volume = percent.clamp(0, 100);
+                    self.audio_push_gain();
+                }
+                fastube_proto::Frame::JumpQueue { index } => {
+                    self.play_local_slot(index);
+                }
+                fastube_proto::Frame::QueueAdd { video_id, .. } => {
+                    self.play_url(video_id);
+                }
+                fastube_proto::Frame::Ping { .. } | fastube_proto::Frame::Pong { .. } => {}
+                fastube_proto::Frame::Snapshot { .. } => {}
+            }
+        }
+        let due = self
+            .remote_snapshot_last
+            .map(|t| t.elapsed() >= Duration::from_secs(2))
+            .unwrap_or(true);
+        if due {
+            let (title, artist) = self.now_playing_label();
+            let (pos, dur) = self.audio_pos_dur();
+            let queue = self
+                .audio_playlist
+                .iter()
+                .map(|p| {
+                    let stem = p
+                        .file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    fastube_proto::QueueEntry {
+                        video_id: String::new(),
+                        title: stem.clone(),
+                        artist: String::new(),
+                    }
+                })
+                .collect();
+            if let Some(handle) = self.remote.as_ref() {
+                let _ = handle.snapshots.send(fastube_proto::Frame::Snapshot {
+                    playing: self.audio_playing(),
+                    position_secs: pos,
+                    duration_secs: dur,
+                    title,
+                    artist,
+                    queue,
+                });
+            }
+            self.remote_snapshot_last = Some(Instant::now());
+        }
     }
 
     pub fn cancel_transfer(&mut self) {
@@ -1637,6 +1746,9 @@ impl Render for AppView {
         self.drain_lyrics_events();
         self.drain_download_events();
         self.drain_transfer_events();
+        if self.remote.is_some() {
+            self.drain_remote();
+        }
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();

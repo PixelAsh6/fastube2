@@ -2066,6 +2066,8 @@ version = "0.1.0"
 dependencies = [
  "fastube-audio",
  "fastube-core",
+ "fastube-proto",
+ "fastube-remote",
  "global-hotkey",
  "gpui-kit",
  "gpui-pre",

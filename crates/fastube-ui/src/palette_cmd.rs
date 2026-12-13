@@ -1124,12 +1124,23 @@ impl AppView {
                             .justify_center()
                             .hover(|s| s.opacity(0.92))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.party_open = !this.party_open;
+                                this.start_party();
+                                this.party_open = true;
                                 cx.notify();
                             }))
                             .child("Start party"),
                     )
                     .when(self.party_open, |s| {
+                        let (room_label, url_label) = match self.remote.as_ref() {
+                            Some(handle) => (
+                                self.party_room_code.clone().unwrap_or_default(),
+                                format!("{}#{}", handle.url, handle.token),
+                            ),
+                            None => (
+                                "J7K2MX".to_string(),
+                                "Start the party to get a QR + link".to_string(),
+                            ),
+                        };
                         s.child(
                             div()
                                 .flex()
@@ -1140,7 +1151,7 @@ impl AppView {
                                         .flex()
                                         .items_center()
                                         .gap(px(12.))
-                                        .child(qr_block())
+                                        .when(self.remote.is_none(), |row| row.child(qr_block()))
                                         .child(
                                             div()
                                                 .flex()
@@ -1152,21 +1163,20 @@ impl AppView {
                                                         .font_weight(FontWeight::BOLD)
                                                         .text_size(px(18.))
                                                         .text_color(t.accent_a())
-                                                        .child("J7K2MX"),
+                                                        .child(room_label),
                                                 )
                                                 .child(
                                                     div()
                                                         .text_size(px(10.5))
                                                         .text_color(t.fg3())
-                                                        .child(
-                                                            "pixelash6.github.io/fastube-join/j",
-                                                        ),
+                                                        .truncate()
+                                                        .child(url_label.clone()),
                                                 )
                                                 .child(
                                                     div()
                                                         .text_size(px(10.5))
                                                         .text_color(t.fg3())
-                                                        .child("opens fastube:// on their PC"),
+                                                        .child("scan the QR on the same Wi-Fi"),
                                                 ),
                                         ),
                                 )
