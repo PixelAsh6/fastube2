@@ -27,6 +27,7 @@ pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
 /// Ok(true) = signed in, Ok(false) = cancelled, Err = helper failed.
 pub type SigninEvent = Result<bool, String>;
 pub type LibraryEvent = Result<Vec<FeedSection>, String>;
+pub type LyricsEvent = Result<Option<fastube_core::lyrics::Lyrics>, String>;
 
 /// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
 pub struct ResolveChannels {
@@ -38,6 +39,7 @@ pub struct ResolveChannels {
     pub playlist: (Sender<PlaylistEvent>, Receiver<PlaylistEvent>),
     pub signin: (Sender<SigninEvent>, Receiver<SigninEvent>),
     pub library: (Sender<LibraryEvent>, Receiver<LibraryEvent>),
+    pub lyrics: (Sender<LyricsEvent>, Receiver<LyricsEvent>),
 }
 
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
@@ -88,6 +90,13 @@ pub struct AppView {
     pub library_rx: Option<Receiver<LibraryEvent>>,
     pub library_feed: Option<Vec<FeedSection>>,
     pub library_tab: usize,
+    // M5 lyrics: fetched per track on a worker thread; key = stream id or local path.
+    pub lyrics_tx: Option<Sender<LyricsEvent>>,
+    pub lyrics_rx: Option<Receiver<LyricsEvent>>,
+    pub lyrics: Option<fastube_core::lyrics::Lyrics>,
+    pub lyrics_loading: bool,
+    pub lyrics_key: Option<String>,
+    pub lyrics_scroll: gpui::UniformListScrollHandle,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -150,6 +159,7 @@ impl AppView {
             playlist: (playlist_tx, playlist_rx),
             signin: (signin_tx, signin_rx),
             library: (library_tx, library_rx),
+            lyrics: (lyrics_tx, lyrics_rx),
         } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -232,6 +242,12 @@ impl AppView {
             library_rx: Some(library_rx),
             library_feed: None,
             library_tab: 0,
+            lyrics_tx: Some(lyrics_tx),
+            lyrics_rx: Some(lyrics_rx),
+            lyrics: None,
+            lyrics_loading: false,
+            lyrics_key: None,
+            lyrics_scroll: gpui::UniformListScrollHandle::new(),
             playlist_loading: false,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
@@ -355,24 +371,29 @@ impl AppView {
             self.toast("Launch with --file <folder> for local playback");
             return;
         }
-        let Some(eng) = self.audio.as_ref() else {
+        let idx = idx % len;
+        let path = self.audio_playlist[idx].clone();
+        // Engine ops borrow self.audio; finish them before touching &mut self again.
+        let opened = self.audio.as_ref().map(|eng| {
+            if style == OpenStyle::Gapless {
+                use fastube_audio::{Style, Transition};
+                eng.set_transition(Transition {
+                    style: Style::Gapless,
+                    ..Transition::default()
+                });
+            }
+            let result = eng.open_file(&path);
+            if style == OpenStyle::Gapless {
+                use fastube_audio::Transition;
+                eng.set_transition(Transition::default());
+            }
+            let dur = eng.duration_secs();
+            (result, dur)
+        });
+        let Some((opened, dur)) = opened else {
             self.toast("No audio engine (launch with --file)");
             return;
         };
-        let idx = idx % len;
-        let path = self.audio_playlist[idx].clone();
-        if style == OpenStyle::Gapless {
-            use fastube_audio::{Style, Transition};
-            eng.set_transition(Transition {
-                style: Style::Gapless,
-                ..Transition::default()
-            });
-        }
-        let opened = eng.open_file(&path);
-        if style == OpenStyle::Gapless {
-            use fastube_audio::Transition;
-            eng.set_transition(Transition::default());
-        }
         match opened {
             Ok(()) => {
                 self.audio_idx = idx;
@@ -381,6 +402,16 @@ impl AppView {
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                let (title, artist) = match stem.split_once(" - ") {
+                    Some((a, t)) => (t.trim().to_string(), a.trim().to_string()),
+                    None => (stem.clone(), String::new()),
+                };
+                self.fetch_lyrics_for(
+                    path.to_string_lossy().into_owned(),
+                    &title,
+                    &artist,
+                    (dur > 0.0).then_some(dur),
+                );
                 self.toast(format!("Playing {stem}"));
             }
             Err(e) => self.toast(format!("Open failed: {e}")),
@@ -720,6 +751,78 @@ impl AppView {
         }
     }
 
+    /// Lyrics lookup for the current track (skips when the key is unchanged).
+    pub fn fetch_lyrics_for(
+        &mut self,
+        key: String,
+        title: &str,
+        artist: &str,
+        duration: Option<f64>,
+    ) {
+        if self.lyrics_key.as_deref() == Some(key.as_str()) {
+            return;
+        }
+        let Some(lyrics_tx) = self.lyrics_tx.clone() else {
+            return;
+        };
+        self.lyrics_key = Some(key);
+        self.lyrics_loading = true;
+        self.lyrics = None;
+        let title = title.to_string();
+        let artist = artist.to_string();
+        std::thread::Builder::new()
+            .name("fastube-lyrics".into())
+            .spawn(move || {
+                let result = fastube_core::lyrics::get_lyrics(&title, &artist, "", duration);
+                lyrics_tx
+                    .send(match result {
+                        Ok(l) => Ok(l),
+                        Err(e) => Err(e),
+                    })
+                    .ok();
+            })
+            .ok();
+    }
+
+    /// Drains fetched lyrics into render state.
+    fn drain_lyrics_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.lyrics_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(l) => {
+                    self.lyrics = l;
+                    self.lyrics_loading = false;
+                }
+                Err(e) => {
+                    self.lyrics_loading = false;
+                    eprintln!("lyrics unavailable: {e}");
+                }
+            }
+        }
+    }
+
+    /// Queue reorder keeping the playing slot pointed at the same track.
+    pub fn queue_move(&mut self, from: usize, to: usize) {
+        let len = self.audio_playlist.len();
+        if from >= len || to >= len || from == to {
+            return;
+        }
+        let item = self.audio_playlist.remove(from);
+        self.audio_playlist.insert(to, item);
+        if self.audio_idx == from {
+            self.audio_idx = to;
+        } else if from < self.audio_idx && to >= self.audio_idx {
+            self.audio_idx -= 1;
+        } else if from > self.audio_idx && to <= self.audio_idx {
+            self.audio_idx += 1;
+        }
+    }
+
     /// Drains the sign-in child outcome.
     fn drain_signin_events(&mut self) {
         let mut events = Vec::new();
@@ -812,8 +915,16 @@ impl AppView {
                     } else {
                         "Audio engine unavailable".to_string()
                     };
+                    let (title, artist, duration) =
+                        (info.title.clone(), info.artist.clone(), info.duration_secs);
                     self.current_stream = Some(info);
                     self.cycle_accent_for_track();
+                    let key = self
+                        .current_stream
+                        .as_ref()
+                        .map(|s| s.video_id.clone())
+                        .unwrap_or_default();
+                    self.fetch_lyrics_for(key, &title, &artist, Some(duration));
                     self.toast(msg);
                 }
                 Err(e) => self.toast(format!("Resolve failed: {e}")),
@@ -1201,6 +1312,8 @@ impl Render for AppView {
             .when(self.palette_open, |s| {
                 s.child(self.palette_overlay(window, cx))
             })
+            .when(self.lyrics_lit, |s| s.child(self.lyrics_panel(window, cx)))
+            .when(self.queue_lit, |s| s.child(self.queue_panel(window, cx)))
             .child(self.toasts());
 
         // Catalog channels drain regardless of the audio engine (feed/search/playlist work
@@ -1211,6 +1324,7 @@ impl Render for AppView {
         self.drain_cover_events();
         self.drain_signin_events();
         self.drain_library_events();
+        self.drain_lyrics_events();
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();

@@ -8,6 +8,7 @@ pub mod hls;
 pub mod http;
 pub mod images;
 pub mod innertube;
+pub mod lyrics;
 pub mod models;
 pub mod resolver;
 pub mod secrets;

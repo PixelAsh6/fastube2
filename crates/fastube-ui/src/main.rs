@@ -5,6 +5,7 @@ mod art;
 mod assets;
 mod pages;
 mod palette_cmd;
+mod panels;
 mod state;
 mod theme;
 mod views;
@@ -151,6 +152,7 @@ fn main() {
         let (playlist_tx, playlist_rx) = std::sync::mpsc::channel();
         let (signin_tx, signin_rx) = std::sync::mpsc::channel();
         let (library_tx, library_rx) = std::sync::mpsc::channel();
+        let (lyrics_tx, lyrics_rx) = std::sync::mpsc::channel();
         let hotkey_rx = hotkey_thread();
         open_window(opts, cx, |window, cx| {
             cx.new(|cx| {
@@ -169,6 +171,7 @@ fn main() {
                         playlist: (playlist_tx, playlist_rx),
                         signin: (signin_tx, signin_rx),
                         library: (library_tx, library_rx),
+                        lyrics: (lyrics_tx, lyrics_rx),
                     },
                 )
             })
