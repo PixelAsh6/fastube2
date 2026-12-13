@@ -80,6 +80,86 @@ pub fn next_queue(video_id: &str) -> Result<serde_json::Value, String> {
     http::post_json(&endpoint("next"), &body)
 }
 
+/// Anonymous home feed: titled carousels of songs / playlists.
+pub fn browse_home() -> Result<Vec<crate::models::HomeSection>, String> {
+    let body = serde_json::json!({
+        "browseId": "FEmusic_home",
+        "context": context(),
+    });
+    let value = http::post_json(&endpoint("browse"), &body)?;
+    Ok(parse_home(&value))
+}
+
+fn parse_home(value: &serde_json::Value) -> Vec<crate::models::HomeSection> {
+    use crate::models::{HomeSection, TrackMeta};
+    let mut sections = Vec::new();
+    let list = value
+        .pointer("/contents/singleColumnBrowseResultsRenderer/tabs/0/tabRenderer/content/sectionListRenderer/contents")
+        .or_else(|| value.pointer("/contents/sectionListRenderer/contents"))
+        .and_then(|c| c.as_array())
+        .cloned()
+        .unwrap_or_default();
+    for section in &list {
+        let Some(shelf) = section.get("musicCarouselShelfRenderer") else {
+            continue;
+        };
+        let title = shelf
+            .pointer("/header/musicResponsiveHeaderRenderer/title")
+            .and_then(runs_text)
+            .unwrap_or_else(|| "More".into());
+        let mut items = Vec::new();
+        for content in shelf
+            .get("contents")
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let Some(two_row) = content.get("musicTwoRowItemRenderer") else {
+                continue;
+            };
+            let title = two_row
+                .pointer("/title/runs/0/text")
+                .and_then(|t| t.as_str())
+                .unwrap_or("")
+                .to_string();
+            let subtitle = two_row
+                .pointer("/subtitle/runs")
+                .and_then(|r| r.as_array())
+                .map(|runs| {
+                    runs.iter()
+                        .filter_map(|r| r.get("text").and_then(|t| t.as_str()))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            let watch = two_row
+                .pointer("/navigationEndpoint/watchEndpoint/videoId")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            let playlist_id = two_row
+                .pointer("/navigationEndpoint/browseEndpoint/browseId")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            let cover = first_thumbnails(two_row);
+            if title.is_empty() || (watch.is_none() && playlist_id.is_none()) {
+                continue;
+            }
+            items.push(TrackMeta {
+                id: watch.unwrap_or_default(),
+                title,
+                artist: subtitle,
+                duration_secs: None,
+                cover_url: cover,
+                playlist_id,
+            });
+        }
+        if !items.is_empty() {
+            sections.push(HomeSection { title, items });
+        }
+    }
+    sections
+}
+
 // ---------- response traversal (JSON shapes are noisy; helpers keep it contained) ----------
 
 fn runs_text(node: &serde_json::Value) -> Option<String> {
@@ -100,19 +180,24 @@ fn runs_text(node: &serde_json::Value) -> Option<String> {
 }
 
 fn first_thumbnails(node: &serde_json::Value) -> Option<String> {
-    node.pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
-        .or_else(|| node.pointer("/thumbnail/thumbnails"))
-        .and_then(|t| t.as_array())
-        .and_then(|arr| arr.last())
-        .and_then(|t| t.get("url"))
-        .and_then(|u| u.as_str())
-        .map(|u| {
-            if u.starts_with("//") {
+    let candidates = [
+        "/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/thumbnailRenderer/musicThumbnailRenderer/thumbnail/thumbnails",
+        "/thumbnail/thumbnails",
+    ];
+    for path in candidates {
+        if let Some(t) = node.pointer(path).and_then(|t| t.as_array())
+            && let Some(last) = t.last()
+            && let Some(u) = last.get("url").and_then(|u| u.as_str())
+        {
+            return Some(if u.starts_with("//") {
                 format!("https:{u}")
             } else {
                 u.to_string()
-            }
-        })
+            });
+        }
+    }
+    None
 }
 
 fn parse_duration_secs(node: &serde_json::Value) -> Option<f64> {

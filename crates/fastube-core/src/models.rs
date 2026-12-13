@@ -58,6 +58,13 @@ pub struct SearchResults {
     pub top: Option<TrackMeta>,
 }
 
+/// One home-feed carousel: a titled row of playable songs / browsable playlists.
+#[derive(Clone, Debug, Default)]
+pub struct HomeSection {
+    pub title: String,
+    pub items: Vec<TrackMeta>,
+}
+
 /// Extracts the 11-char video id from any common YouTube URL shape
 /// (watch?v=, youtu.be/, music.youtube.com/watch?v=, /shorts/, playlist IDs pass through).
 pub fn video_id_from_url(url: &str) -> Option<VideoId> {
