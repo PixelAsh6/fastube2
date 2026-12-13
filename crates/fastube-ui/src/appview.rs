@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
-actions!(fastube, [OpenPalette, CloseOverlay]);
+actions!(fastube, [OpenPalette, CloseOverlay, SwitchOutputAB]);
 
 pub struct AppView {
     // navigation
@@ -38,6 +38,11 @@ pub struct AppView {
     pub repeat: bool,
     pub lyrics_lit: bool,
     pub queue_lit: bool,
+    // quick-switch A/B pins (set by right-clicking a device in the popup) + which is active
+    pub device_pins: [Option<String>; 2],
+    pub active_pin: usize,
+    // transition config (pushed to the engine; applies to the NEXT transition only)
+    pub transition: fastube_audio::Transition,
     // overlays
     pub devices_open: bool,
     pub party_open: bool,
@@ -88,6 +93,9 @@ impl AppView {
             repeat: false,
             lyrics_lit: false,
             queue_lit: false,
+            device_pins: [None, None],
+            active_pin: 0,
+            transition: fastube_audio::Transition::default(),
             devices_open: false,
             party_open: false,
             party_sync: false,
@@ -207,6 +215,52 @@ impl AppView {
                 AudioEvent::DecodeFailed(e) => self.toast(format!("Decode error: {e}")),
             }
         }
+    }
+
+    /// Shift+Down: flip between the two pinned outputs.
+    pub fn switch_output_ab(&mut self) {
+        let (a, b) = (&self.device_pins[0], &self.device_pins[1]);
+        let (Some(a), Some(b)) = (a, b) else {
+            self.toast("Quick switch: pin two outputs (right-click them in Devices)");
+            return;
+        };
+        let Some(eng) = self.audio.as_ref() else {
+            self.toast("No audio engine (launch with --file)");
+            return;
+        };
+        let next = 1 - self.active_pin;
+        let name = if next == 0 { a } else { b };
+        match eng.switch_device_by_name(name) {
+            Ok(()) => {
+                self.active_pin = next;
+                self.toast(format!("Output: {name}"));
+            }
+            Err(e) => self.toast(format!("Switch failed: {e}")),
+        }
+    }
+
+    /// Pins or unpins a device into slot A (index 0) or B (index 1).
+    pub fn pin_device(&mut self, name: &str) {
+        if self.device_pins[0].as_deref() == Some(name) {
+            self.device_pins[0] = None;
+            self.toast("Unpinned A");
+        } else if self.device_pins[1].as_deref() == Some(name) {
+            self.device_pins[1] = None;
+            self.toast("Unpinned B");
+        } else if self.device_pins[0].is_none() {
+            self.device_pins[0] = Some(name.to_string());
+            self.toast(format!("Quick switch A: {name}"));
+        } else {
+            self.device_pins[1] = Some(name.to_string());
+            self.toast(format!("Quick switch B: {name}"));
+        }
+    }
+
+    pub fn set_transition(&mut self, t: fastube_audio::Transition) {
+        if let Some(eng) = self.audio.as_ref() {
+            eng.set_transition(t);
+        }
+        self.transition = t;
     }
 
     pub fn route(&self) -> Route {
@@ -346,6 +400,10 @@ impl Render for AppView {
                 }
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &SwitchOutputAB, _, cx| {
+                this.switch_output_ab();
+                cx.notify();
+            }))
             .child(
                 div()
                     .flex_1()
@@ -407,6 +465,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("ctrl-k", OpenPalette, None),
         KeyBinding::new("escape", CloseOverlay, None),
+        KeyBinding::new("shift-down", SwitchOutputAB, None),
     ]
 }
 

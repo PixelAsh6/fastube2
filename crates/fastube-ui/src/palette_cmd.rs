@@ -235,17 +235,205 @@ impl AppView {
                             .gap(px(12.))
                             .child(match tab {
                                 3 => self.appearance_settings(cx).into_any_element(),
+                                2 => self.sound_settings(cx).into_any_element(),
                                 0 => self.account_settings(cx).into_any_element(),
                                 _ => {
                                     let t = self.theme();
                                     div()
                                         .text_size(px(13.))
                                         .text_color(t.fg3())
-                                        .child("Filled in M2 (sound) and M7 (full settings).")
+                                        .child("Filled in M7 (full settings).")
                                         .into_any_element()
                                 }
                             }),
                     ),
+            )
+    }
+
+    fn sound_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        use fastube_audio::Style;
+        let t = self.theme();
+        let tr = self.transition;
+        let styles = [
+            ("gapless", "Gapless", Style::Gapless),
+            ("eq", "Equal-power", Style::EqualPower),
+            ("lin", "Linear", Style::Linear),
+            ("smart", "Smart fade", Style::SmartFade),
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(14.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child("Settings > Sound"),
+            )
+            // transition style pills
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .text_color(t.fg())
+                            .child("Transition"),
+                    )
+                    .children(
+                        styles
+                            .iter()
+                            .enumerate()
+                            .map(|(si, (id, label, style))| {
+                                let (id, label, style) = (*id, *label, *style);
+                                let _ = id;
+                                let on = tr.style == style;
+                                div()
+                                    .id(ElementId::NamedInteger("tr-style".into(), si as u64))
+                                    .cursor_pointer()
+                                    .px(px(12.))
+                                    .py(px(5.))
+                                    .rounded(px(14.))
+                                    .text_size(px(12.))
+                                    .border_1()
+                                    .border_color(t.line())
+                                    .when(on, |s| {
+                                        s.bg(t.accent_a())
+                                            .text_color(rgb(0x101014))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                    })
+                                    .when(!on, |s| s.bg(t.raised()).text_color(t.fg2()))
+                                    .hover(move |s| s.bg(t.hover()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let mut next = this.transition;
+                                        next.style = style;
+                                        this.set_transition(next);
+                                        this.toast(format!(
+                                            "Transition: {label} (next track switch)"
+                                        ));
+                                        cx.notify();
+                                    }))
+                                    .child(label.to_string())
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
+            )
+            // crossfade length: 24 click segments of 0.5 s over 0-12 s
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().text_size(px(13.5)).text_color(t.fg()).child("Length"))
+                    .child(
+                        div()
+                            .id("xfade-bar")
+                            .w(px(240.))
+                            .h(px(6.))
+                            .rounded(px(3.))
+                            .bg(rgba(0xFFFFFF22))
+                            .relative()
+                            .child(
+                                div()
+                                    .h_full()
+                                    .rounded(px(3.))
+                                    .bg(t.accent_a())
+                                    .w(relative((tr.seconds / 12.0) as f32)),
+                            )
+                            .child(
+                                div().absolute().inset_0().flex().children(
+                                    (0..24)
+                                        .map(|i| {
+                                            div()
+                                                .id(ElementId::NamedInteger("xfseg".into(), i))
+                                                .flex_1()
+                                                .h_full()
+                                                .cursor_pointer()
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let mut next = this.transition;
+                                                    next.seconds = (i as f64 + 1.0) * 0.5;
+                                                    this.set_transition(next);
+                                                    cx.notify();
+                                                }))
+                                        })
+                                        .collect::<Vec<_>>(),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(t.fg2())
+                            .child(format!("{:.1} s", tr.seconds)),
+                    ),
+            )
+            // smart switch toggle
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .text_color(t.fg())
+                            .child("Smart switch"),
+                    )
+                    .child(
+                        div()
+                            .id("smartsw")
+                            .cursor_pointer()
+                            .px(px(12.))
+                            .py(px(5.))
+                            .rounded(px(14.))
+                            .text_size(px(12.))
+                            .border_1()
+                            .border_color(t.line())
+                            .when(tr.smart_switch, |s| {
+                                s.bg(t.accent_a())
+                                    .text_color(rgb(0x101014))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .when(!tr.smart_switch, |s| s.bg(t.raised()).text_color(t.fg2()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let mut next = this.transition;
+                                next.smart_switch = !next.smart_switch;
+                                this.set_transition(next);
+                                this.toast(if next.smart_switch {
+                                    "Smart switch ON: fade starts where the music ends"
+                                } else {
+                                    "Smart switch OFF: fixed-length fades"
+                                });
+                                cx.notify();
+                            }))
+                            .child(if tr.smart_switch { "On" } else { "Off" }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.fg3())
+                            .child("Starts the fade at the audible end of the track"),
+                    ),
+            )
+            // quick switch mirror (read-only)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .text_color(t.fg())
+                            .child("Quick switch"),
+                    )
+                    .child(div().text_size(px(12.5)).text_color(t.fg2()).child(format!(
+                        "A: {}    B: {}    (Shift+Down flips)",
+                        self.device_pins[0].as_deref().unwrap_or("-"),
+                        self.device_pins[1].as_deref().unwrap_or("-"),
+                    ))),
             )
     }
 
@@ -346,16 +534,19 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme();
-        let outputs = [
-            ("Windows default", "devices"),
-            ("Headphones (G435 Wireless)", "devices"),
-            ("Speakers (Realtek Audio)", "devices"),
-        ];
+        // Real outputs from the engine (name, is_default). M8 adds the remote devices.
+        let outputs: Vec<(String, bool)> = self
+            .audio
+            .as_ref()
+            .and_then(|e| e.output_devices().ok())
+            .map(|list| list.into_iter().map(|d| (d.name, d.is_default)).collect())
+            .unwrap_or_default();
         let others = [
-            ("Pixel phone", "smartphone"),
-            ("DESKTOP-HOME", "devices"),
-            ("Living Room TV", "tv"),
+            ("Pixel phone".to_string(), "smartphone"),
+            ("DESKTOP-HOME".to_string(), "devices"),
+            ("Living Room TV".to_string(), "tv"),
         ];
+        let pins = self.device_pins.clone();
         div()
             .absolute()
             .right_0()
@@ -380,22 +571,37 @@ impl AppView {
                 outputs
                     .iter()
                     .enumerate()
-                    .map(|(i, (name, icn))| {
-                        let name = *name;
-                        let icn = *icn;
+                    .map(|(i, (name, is_default))| {
+                        let name_click = name.clone();
+                        let name_pin = name.clone();
+                        let is_default = *is_default;
                         let on = cx.listener(move |this, _, _, cx| {
-                            this.toast(format!("Output: {name} (M2 switches for real)"));
+                            let Some(eng) = this.audio.as_ref() else {
+                                this.toast("No audio engine (launch with --file)");
+                                cx.notify();
+                                return;
+                            };
+                            match eng.switch_device_by_name(&name_click) {
+                                Ok(()) => this.toast(format!("Output: {name_click}")),
+                                Err(e) => this.toast(format!("Switch failed: {e}")),
+                            }
                             cx.notify();
                         });
-                        dev_row(
+                        let pin = cx.listener(move |this, _, _, cx| {
+                            this.pin_device(&name_pin);
+                            cx.notify();
+                        });
+                        device_row(
                             ElementId::NamedInteger("dev".into(), i as u64),
-                            name,
-                            icn,
-                            i == 0,
+                            name.clone(),
+                            is_default,
+                            "devices",
+                            &pins,
                             t.fg2(),
                             t.hover(),
                             t.accent_a(),
                             Box::new(on),
+                            Box::new(pin),
                         )
                     })
                     .collect::<Vec<_>>(),
@@ -414,21 +620,28 @@ impl AppView {
                     .iter()
                     .enumerate()
                     .map(|(i, (name, icn))| {
-                        let name = *name;
+                        let name_click = name.clone();
+                        let name_pin = name.clone();
                         let icn = *icn;
                         let on = cx.listener(move |this, _, _, cx| {
-                            this.toast(format!("Output: {name} (M2 switches for real)"));
+                            this.toast(format!("{name_click} connects in M8 (remote devices)"));
                             cx.notify();
                         });
-                        dev_row(
+                        let pin = cx.listener(move |this, _, _, cx| {
+                            this.pin_device(&name_pin);
+                            cx.notify();
+                        });
+                        device_row(
                             ElementId::NamedInteger("odev".into(), i as u64),
-                            name,
-                            icn,
+                            name.clone(),
                             false,
+                            icn,
+                            &pins,
                             t.fg2(),
                             t.hover(),
                             t.accent_a(),
                             Box::new(on),
+                            Box::new(pin),
                         )
                     })
                     .collect::<Vec<_>>(),
@@ -572,16 +785,25 @@ impl AppView {
 type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static>;
 
 #[allow(clippy::too_many_arguments)]
-fn dev_row(
+fn device_row(
     id: ElementId,
-    name: &'static str,
+    name: String,
+    is_default: bool,
     icn: &'static str,
-    on: bool,
+    pins: &[Option<String>; 2],
     fg: gpui::Rgba,
     hover: gpui::Rgba,
     accent: gpui::Rgba,
     on_click: OnClick,
+    on_pin: OnClick,
 ) -> impl IntoElement {
+    let pin_tag = if pins[0].as_deref() == Some(name.as_str()) {
+        "A"
+    } else if pins[1].as_deref() == Some(name.as_str()) {
+        "B"
+    } else {
+        ""
+    };
     div()
         .id(id)
         .cursor_pointer()
@@ -596,8 +818,21 @@ fn dev_row(
         .hover(move |s| s.bg(hover))
         .on_click(on_click)
         .child(svg_icon(icn, 15., fg))
-        .child(name.to_string())
-        .when(on, |s| {
+        .child(div().min_w_0().flex_1().truncate().child(if is_default {
+            format!("{name}  (default)")
+        } else {
+            name.clone()
+        }))
+        .when(!pin_tag.is_empty(), |s| {
+            s.child(
+                div()
+                    .text_color(accent)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("pin {pin_tag}")),
+            )
+        })
+        .when(is_default, |s| {
             s.child(
                 div()
                     .ml_auto()
@@ -606,6 +841,18 @@ fn dev_row(
                     .child("check"),
             )
         })
+        .child(
+            // right-click pins the device for Shift+Down quick switch
+            div()
+                .id(ElementId::NamedInteger("pinbtn".into(), 0))
+                .px(px(6.))
+                .rounded(px(6.))
+                .text_size(px(10.5))
+                .text_color(fg)
+                .hover(|s| s.bg(accent))
+                .on_click(on_pin)
+                .child("pin"),
+        )
 }
 
 fn theme_pill(
