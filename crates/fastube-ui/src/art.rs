@@ -25,10 +25,8 @@ impl ArtCache {
 
     fn get_inner(&self, path: &Path, force: bool) -> Option<Arc<RenderImage>> {
         let mut map = self.map.lock().expect("art cache mutex");
-        if !force {
-            if let Some(hit) = map.get(path) {
-                return hit.clone();
-            }
+        if !force && let Some(hit) = map.get(path) {
+            return hit.clone();
         }
         let decoded = decode_file(path).map(Arc::new);
         map.insert(path.to_path_buf(), decoded.clone());
