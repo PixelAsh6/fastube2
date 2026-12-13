@@ -251,3 +251,112 @@ pub fn start_host(
 fn pump_tx_send(tx: &tokio::sync::broadcast::Sender<Frame>, frame: Frame) {
     let _ = tx.send(frame);
 }
+
+// ---------- guest side ----------
+
+/// What a joining FasTUBE instance gets: host snapshots/effects in, control frames out.
+pub struct GuestHandle {
+    pub incoming: Receiver<Frame>,
+    pub send: Sender<Frame>,
+    pub shutdown: std::sync::mpsc::Sender<()>,
+}
+
+/// Dials a host by its EndpointId invite string and announces us with a Join frame.
+pub fn join_host(invite: &str, my_name: &str) -> Result<GuestHandle, String> {
+    let invite = invite.trim().to_string();
+    let my_name = my_name.to_string();
+    let (in_tx, in_rx) = std::sync::mpsc::channel::<Frame>();
+    let (send_tx, send_rx) = std::sync::mpsc::channel::<Frame>();
+    let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel::<()>();
+
+    std::thread::Builder::new()
+        .name("fastube-iroh-guest".into())
+        .spawn(move || {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_all()
+                .build()
+                .expect("guest tokio runtime");
+            rt.block_on(async move {
+                let endpoint = match Endpoint::bind(presets::N0).await {
+                    Ok(ep) => ep,
+                    Err(e) => {
+                        let _ = in_tx.send(Frame::Ping {
+                            nonce: u64::MAX,
+                            t1: 0.0,
+                        });
+                        eprintln!("guest iroh bind failed: {e}");
+                        return;
+                    }
+                };
+                // EndpointId is a z32/base32 string; parse errors end the join.
+                let Ok(host_id) = invite.parse::<iroh::EndpointId>() else {
+                    eprintln!("invalid invite id");
+                    return;
+                };
+                let conn = match endpoint.connect(host_id, ALPN).await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        eprintln!("guest dial failed: {e}");
+                        return;
+                    }
+                };
+                let (mut send, mut recv) = match conn.accept_bi().await {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        eprintln!("guest bi open failed: {e}");
+                        return;
+                    }
+                };
+                // Join first (the host requires it as the first frame).
+                let me = format!("g-{:x}", std::process::id());
+                let join = Frame::Join {
+                    id: me,
+                    name: my_name.to_string(),
+                };
+                if write_frame(&mut send, &join).await.is_err() {
+                    return;
+                }
+                loop {
+                    tokio::select! {
+                        frame = read_frame(&mut recv) => {
+                            match frame {
+                                Ok(Some(f)) => {
+                                    let _ = in_tx.send(f);
+                                }
+                                Ok(None) => break,
+                                Err(e) => {
+                                    eprintln!("guest read: {e}");
+                                    break;
+                                }
+                            }
+                        }
+                        _ = tokio::time::sleep(std::time::Duration::from_millis(150)) => {
+                            // Poll local send/shutdown between host frames.
+                            loop {
+                                match send_rx.try_recv() {
+                                    Ok(f) => {
+                                        if write_frame(&mut send, &f).await.is_err() {
+                                            return;
+                                        }
+                                    }
+                                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                                    Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                                }
+                            }
+                            if shutdown_rx.try_recv().is_ok() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
+        })
+        .map_err(|e| format!("guest thread: {e}"))?;
+
+    Ok(GuestHandle {
+        incoming: in_rx,
+        send: send_tx,
+        shutdown: shutdown_tx,
+    })
+}
