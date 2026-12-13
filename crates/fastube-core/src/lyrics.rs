@@ -179,10 +179,12 @@ fn split_word_tags(text: &str, line_start: f64) -> (String, Vec<LyricWord>) {
     let mut rest = text;
     let mut pending_start = line_start;
     while let Some(open) = rest.find('<') {
-        let Some(close) = rest[open..].find('>') else {
+        // find() is relative to the slice; close must be offset back into rest coords.
+        let Some(rel) = rest[open..].find('>') else {
             break;
         };
-        if let Some(ts) = parse_timestamp(rest[open + 1..close.min(rest.len())].trim()) {
+        let close = open + rel;
+        if let Some(ts) = parse_timestamp(rest[open + 1..close].trim()) {
             let before = rest[..open].trim().to_string();
             if !before.is_empty() {
                 clean.push_str(&before);
@@ -195,9 +197,9 @@ fn split_word_tags(text: &str, line_start: f64) -> (String, Vec<LyricWord>) {
             pending_start = ts;
             rest = &rest[close + 1..];
         } else {
-            // A literal '<' - keep it as text.
-            clean.push_str(&rest[..close + 1]);
-            rest = &rest[close + 1..];
+            // A literal '<' - keep it as text and continue after it.
+            clean.push_str(&rest[..open + 1]);
+            rest = &rest[open + 1..];
         }
     }
     let tail = rest.trim().to_string();
