@@ -1,0 +1,693 @@
+// Command palette (Ctrl+K), the settings modal (theme switch lives here), devices popup and
+// toasts.
+
+use crate::appview::AppView;
+use crate::assets::icon;
+use crate::state::Route;
+use gpui::prelude::*;
+use gpui::{
+    Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative, rgb, rgba,
+};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Cmd {
+    Nav(Route),
+    ThemeToggle,
+    AccentCycle,
+    Devices,
+}
+
+struct Entry {
+    label: &'static str,
+    icon: &'static str,
+    cmd: Cmd,
+}
+
+fn entries() -> Vec<Entry> {
+    vec![
+        Entry {
+            label: "Home",
+            icon: "home",
+            cmd: Cmd::Nav(Route::Home),
+        },
+        Entry {
+            label: "Explore",
+            icon: "compass",
+            cmd: Cmd::Nav(Route::Explore),
+        },
+        Entry {
+            label: "Library",
+            icon: "library",
+            cmd: Cmd::Nav(Route::Library),
+        },
+        Entry {
+            label: "Playlist: Ash | Metal & Breakcore",
+            icon: "library",
+            cmd: Cmd::Nav(Route::Playlist),
+        },
+        Entry {
+            label: "Settings > Appearance",
+            icon: "sun",
+            cmd: Cmd::ThemeToggle,
+        },
+        Entry {
+            label: "Cycle album-art accent",
+            icon: "shuffle",
+            cmd: Cmd::AccentCycle,
+        },
+        Entry {
+            label: "Toggle devices popup",
+            icon: "devices",
+            cmd: Cmd::Devices,
+        },
+    ]
+}
+
+impl AppView {
+    pub fn palette_overlay(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        let query = self.pal_input.read(cx).value().to_lowercase();
+        let all = entries();
+        let shown: Vec<(usize, &Entry)> = all
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.label.to_lowercase().contains(&query))
+            .collect();
+
+        div()
+            .id("pal-ov")
+            .size_full()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x00000073))
+            .flex()
+            .justify_center()
+            .items_start()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.palette_open = false;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("pal-box")
+                    .mt(px(96.))
+                    .w(px(560.))
+                    .max_w(relative(0.92))
+                    .rounded(px(14.))
+                    .bg(t.surface())
+                    .border_1()
+                    .border_color(t.line())
+                    .overflow_hidden()
+                    .on_click(cx.listener(|_, _, _, _| {}))
+                    .child(
+                        div()
+                            .border_b_1()
+                            .border_color(t.line())
+                            .h(px(46.))
+                            .flex()
+                            .items_center()
+                            .px(px(16.))
+                            .child(
+                                gpui_kit::component::input::Input::new(&self.pal_input)
+                                    .h_full()
+                                    .flex_1(),
+                            ),
+                    )
+                    .child(
+                        div().py(px(6.)).children(
+                            shown
+                                .iter()
+                                .map(|(i, e)| {
+                                    let (label, icn, cmd) = (e.label, e.icon, e.cmd);
+                                    div()
+                                        .id(ElementId::NamedInteger("pal".into(), *i as u64))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(11.))
+                                        .px(px(14.))
+                                        .py(px(9.))
+                                        .mx(px(6.))
+                                        .rounded(px(8.))
+                                        .text_size(px(13.))
+                                        .text_color(t.fg2())
+                                        .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.run_cmd(cmd);
+                                            cx.notify();
+                                        }))
+                                        .child(svg_icon(icn, 16., t.fg3()))
+                                        .child(label)
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                    ),
+            )
+    }
+
+    pub fn settings_modal(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        let tabs = ["Account", "Playback", "Sound", "Appearance"];
+        let tab = self.settings_tab.min(tabs.len() - 1);
+        div()
+            .id("set-ov")
+            .size_full()
+            .absolute()
+            .inset_0()
+            .bg(rgba(0x00000073))
+            .flex()
+            .items_center()
+            .justify_center()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.settings_open = false;
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .id("set-box")
+                    .w(px(760.))
+                    .h(px(520.))
+                    .max_w(relative(0.94))
+                    .max_h(relative(0.9))
+                    .flex()
+                    .rounded(px(14.))
+                    .bg(t.surface())
+                    .border_1()
+                    .border_color(t.line())
+                    .overflow_hidden()
+                    .on_click(cx.listener(|_, _, _, _| {}))
+                    // left nav
+                    .child(
+                        div()
+                            .w(px(210.))
+                            .flex_none()
+                            .h_full()
+                            .border_r_1()
+                            .border_color(t.line())
+                            .p(px(10.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .children(
+                                tabs.iter()
+                                    .enumerate()
+                                    .map(|(i, name)| {
+                                        let on = i == tab;
+                                        div()
+                                            .id(ElementId::NamedInteger("settab".into(), i as u64))
+                                            .cursor_pointer()
+                                            .px(px(10.))
+                                            .py(px(8.))
+                                            .rounded(px(8.))
+                                            .text_size(px(13.))
+                                            .when(on, |s| {
+                                                s.bg(t.hover())
+                                                    .text_color(t.fg())
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                            })
+                                            .when(!on, |s| s.text_color(t.fg2()))
+                                            .hover(move |s| s.bg(t.hover()))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.settings_tab = i;
+                                                cx.notify();
+                                            }))
+                                            .child(*name)
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ),
+                    )
+                    // body
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .p(px(26.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(12.))
+                            .child(match tab {
+                                3 => self.appearance_settings(cx).into_any_element(),
+                                0 => self.account_settings(cx).into_any_element(),
+                                _ => {
+                                    let t = self.theme();
+                                    div()
+                                        .text_size(px(13.))
+                                        .text_color(t.fg3())
+                                        .child("Filled in M2 (sound) and M7 (full settings).")
+                                        .into_any_element()
+                                }
+                            }),
+                    ),
+            )
+    }
+
+    fn account_settings(&self, _cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        div().flex().flex_col().gap(px(12.))
+            .child(div().text_size(px(13.)).text_color(t.fg3()).child("Settings > Account"))
+            .child(
+                div()
+                    .rounded(px(12.))
+                    .bg(t.raised())
+                    .border_1()
+                    .border_color(t.line())
+                    .p(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(
+                        div().size(px(42.)).rounded_full().bg(rgb(0xA24DFF)).flex().items_center().justify_center()
+                            .child(icon_png_user(t.fg())),
+                    )
+                    .child(
+                        div().flex_1().min_w_0().flex().flex_col()
+                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.fg()).child("Sign in"))
+                            .child(
+                                div().text_size(px(12.)).text_color(t.fg3()).child(
+                                    "Your home feed, library and likes come from your YouTube account. The session cookie is stored encrypted in Windows Credential Manager (M4).",
+                                ),
+                            ),
+                    ),
+            )
+    }
+
+    fn appearance_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let dark_on = self.mode == crate::theme::ThemeMode::Dark;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child("Settings > Appearance"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().text_size(px(13.5)).text_color(t.fg()).child("Theme"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(theme_pill("dark", "Dark", dark_on, t, cx))
+                            .child(theme_pill("light", "Light", !dark_on, t, cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(div().text_size(px(13.5)).text_color(t.fg()).child("Accent"))
+                    .child(
+                        div()
+                            .id("accent-next")
+                            .cursor_pointer()
+                            .px(px(14.))
+                            .py(px(6.))
+                            .rounded(px(16.))
+                            .bg(t.raised())
+                            .border_1()
+                            .border_color(t.line())
+                            .text_size(px(12.5))
+                            .text_color(t.fg2())
+                            .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.cycle_accent();
+                                cx.notify();
+                            }))
+                            .child(format!("Next (now: {})", self.accent.name())),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.fg3())
+                            .child("Sampled from the playing album art; brand purple fallback."),
+                    ),
+            )
+    }
+
+    pub fn devices_popup(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        let outputs = [
+            ("Windows default", "devices"),
+            ("Headphones (G435 Wireless)", "devices"),
+            ("Speakers (Realtek Audio)", "devices"),
+        ];
+        let others = [
+            ("Pixel phone", "smartphone"),
+            ("DESKTOP-HOME", "devices"),
+            ("Living Room TV", "tv"),
+        ];
+        div()
+            .absolute()
+            .right_0()
+            .bottom(px(96.))
+            .mr(px(10.))
+            .w(px(320.))
+            .rounded(px(14.))
+            .bg(t.raised())
+            .border_1()
+            .border_color(t.line())
+            .p(px(6.))
+            .child(
+                div()
+                    .px(px(12.))
+                    .pt(px(10.))
+                    .pb(px(4.))
+                    .text_size(px(10.5))
+                    .text_color(t.fg3())
+                    .child("THIS COMPUTER"),
+            )
+            .children(
+                outputs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (name, icn))| {
+                        let name = *name;
+                        let icn = *icn;
+                        let on = cx.listener(move |this, _, _, cx| {
+                            this.toast(format!("Output: {name} (M2 switches for real)"));
+                            cx.notify();
+                        });
+                        dev_row(
+                            ElementId::NamedInteger("dev".into(), i as u64),
+                            name,
+                            icn,
+                            i == 0,
+                            t.fg2(),
+                            t.hover(),
+                            t.accent_a(),
+                            Box::new(on),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .child(div().mx(px(8.)).my(px(4.)).h(px(1.)).bg(t.line()))
+            .child(
+                div()
+                    .px(px(12.))
+                    .py(px(4.))
+                    .text_size(px(10.5))
+                    .text_color(t.fg3())
+                    .child("OTHER DEVICES"),
+            )
+            .children(
+                others
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (name, icn))| {
+                        let name = *name;
+                        let icn = *icn;
+                        let on = cx.listener(move |this, _, _, cx| {
+                            this.toast(format!("Output: {name} (M2 switches for real)"));
+                            cx.notify();
+                        });
+                        dev_row(
+                            ElementId::NamedInteger("odev".into(), i as u64),
+                            name,
+                            icn,
+                            false,
+                            t.fg2(),
+                            t.hover(),
+                            t.accent_a(),
+                            Box::new(on),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+            .child(div().mx(px(8.)).my(px(4.)).h(px(1.)).bg(t.line()))
+            .child(
+                div()
+                    .p(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .id("party-start")
+                            .cursor_pointer()
+                            .h(px(34.))
+                            .rounded(px(17.))
+                            .bg(t.accent_a())
+                            .text_color(rgb(0x101014))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(12.5))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .hover(|s| s.opacity(0.92))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.party_open = !this.party_open;
+                                cx.notify();
+                            }))
+                            .child("Start party"),
+                    )
+                    .when(self.party_open, |s| {
+                        s.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(12.))
+                                        .child(qr_block())
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .flex_col()
+                                                .gap(px(4.))
+                                                .child(
+                                                    div()
+                                                        .font_family("Figtree")
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_size(px(18.))
+                                                        .text_color(t.accent_a())
+                                                        .child("J7K2MX"),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(10.5))
+                                                        .text_color(t.fg3())
+                                                        .child(
+                                                            "pixelash6.github.io/fastube-join/j",
+                                                        ),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(10.5))
+                                                        .text_color(t.fg3())
+                                                        .child("opens fastube:// on their PC"),
+                                                ),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(t.fg3())
+                                                .child("Mode"),
+                                        )
+                                        .child(mode_chip(
+                                            "party",
+                                            "Party - one speaker",
+                                            !self.party_sync,
+                                            t,
+                                            cx,
+                                        ))
+                                        .child(mode_chip(
+                                            "sync",
+                                            "In sync",
+                                            self.party_sync,
+                                            t,
+                                            cx,
+                                        )),
+                                ),
+                        )
+                    }),
+            )
+    }
+
+    pub fn toasts(&self) -> impl IntoElement {
+        let t = self.theme();
+        let alive: Vec<String> = self
+            .toasts
+            .iter()
+            .filter(|t| t.at.elapsed().as_secs_f64() < 2.4)
+            .map(|t| t.text.clone())
+            .collect();
+        div()
+            .absolute()
+            .bottom(px(100.))
+            .left_0()
+            .right_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(6.))
+            .children(
+                alive
+                    .into_iter()
+                    .map(|text| {
+                        div()
+                            .px(px(18.))
+                            .py(px(9.))
+                            .rounded(px(18.))
+                            .bg(t.raised())
+                            .border_1()
+                            .border_color(t.line())
+                            .text_size(px(12.5))
+                            .text_color(t.fg())
+                            .child(text)
+                    })
+                    .collect::<Vec<_>>(),
+            )
+    }
+}
+
+type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static>;
+
+#[allow(clippy::too_many_arguments)]
+fn dev_row(
+    id: ElementId,
+    name: &'static str,
+    icn: &'static str,
+    on: bool,
+    fg: gpui::Rgba,
+    hover: gpui::Rgba,
+    accent: gpui::Rgba,
+    on_click: OnClick,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(8.))
+        .rounded(px(8.))
+        .text_size(px(12.5))
+        .text_color(fg)
+        .hover(move |s| s.bg(hover))
+        .on_click(on_click)
+        .child(svg_icon(icn, 15., fg))
+        .child(name.to_string())
+        .when(on, |s| {
+            s.child(
+                div()
+                    .ml_auto()
+                    .text_color(accent)
+                    .text_size(px(13.))
+                    .child("check"),
+            )
+        })
+}
+
+fn theme_pill(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    t: crate::theme::Theme,
+    cx: &mut Context<AppView>,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .px(px(14.))
+        .py(px(6.))
+        .rounded(px(16.))
+        .text_size(px(12.5))
+        .border_1()
+        .border_color(t.line())
+        .when(on, |s| {
+            s.bg(t.accent_a())
+                .text_color(rgb(0x101014))
+                .font_weight(FontWeight::SEMIBOLD)
+        })
+        .when(!on, |s| s.bg(t.raised()).text_color(t.fg2()))
+        .hover(move |s| s.bg(t.hover()))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.set_mode(if label == "Dark" {
+                crate::theme::ThemeMode::Dark
+            } else {
+                crate::theme::ThemeMode::Light
+            });
+            cx.notify();
+        }))
+        .child(label)
+}
+
+fn mode_chip(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    t: crate::theme::Theme,
+    cx: &mut Context<AppView>,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .cursor_pointer()
+        .px(px(12.))
+        .py(px(4.))
+        .rounded(px(14.))
+        .text_size(px(11.5))
+        .border_1()
+        .border_color(t.line())
+        .when(on, |s| s.bg(t.hover()).text_color(t.fg()))
+        .when(!on, |s| s.text_color(t.fg3()))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.party_sync = id == "sync";
+            this.toast(if this.party_sync {
+                "In sync: everyone plays the same moment"
+            } else {
+                "Party: one speaker, guests control"
+            });
+            cx.notify();
+        }))
+        .child(label)
+}
+
+fn qr_block() -> impl IntoElement {
+    div()
+        .size(px(72.))
+        .rounded(px(8.))
+        .bg(rgba(0xFFFFFFFF))
+        .p(px(6.))
+        .child(div().size_full().bg(rgb(0x111111)).opacity(0.85))
+}
+
+fn svg_icon(name: &str, size: f32, color: gpui::Rgba) -> impl IntoElement {
+    gpui::svg()
+        .path(icon(name))
+        .text_color(color)
+        .size(px(size))
+}
+
+fn icon_png_user(color: gpui::Rgba) -> impl IntoElement {
+    svg_icon("user", 20., color)
+}

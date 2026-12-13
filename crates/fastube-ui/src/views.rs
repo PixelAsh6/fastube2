@@ -1,0 +1,800 @@
+// Shell views: sidebar (with its own gradient header), top bar, player bar.
+// All click handlers arrive as cx.listener(...) closures built at the call site.
+
+use crate::appview::AppView;
+use crate::assets::icon;
+use crate::state::{NOW_PLAYING, Route};
+use crate::theme::darken;
+use gpui::prelude::*;
+use gpui::{
+    ClickEvent, Context, ElementId, FontWeight, IntoElement, SharedString, Styled, Window, div,
+    linear_color_stop, linear_gradient, px, relative, rgb, rgba, svg,
+};
+
+type OnClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static>;
+
+pub fn ic(name: &str, size: f32, color: gpui::Rgba) -> impl IntoElement {
+    svg().path(icon(name)).text_color(color).size(px(size))
+}
+
+pub fn fmt_secs(s: f64) -> String {
+    let s = s.floor() as i64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+impl AppView {
+    // ---------- sidebar: ONE gradient from the header row to the player bar ----------
+
+    pub fn sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let w = if self.folded { 72. } else { 236. };
+        let grad = linear_gradient(
+            180.,
+            linear_color_stop(t.accent_a(), 0.),
+            linear_color_stop(darken(self.accent.pair_rgb().1, 0.85), 1.),
+        );
+        div()
+            .w(px(w))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(grad)
+            .text_color(rgba(0xFFFFFFFF))
+            .child(self.sidebar_header(cx))
+            .when(!self.folded, |s| {
+                s.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .px(px(8.))
+                        .pt(px(4.))
+                        .gap(px(2.))
+                        .child(self.nav_item(
+                            "nav-home",
+                            "home",
+                            "Home",
+                            self.nav_click(Route::Home, cx),
+                            self.route() == Route::Home,
+                        ))
+                        .child(self.nav_item(
+                            "nav-explore",
+                            "compass",
+                            "Explore",
+                            self.nav_click(Route::Explore, cx),
+                            self.route() == Route::Explore,
+                        ))
+                        .child(self.nav_item(
+                            "nav-library",
+                            "library",
+                            "Library",
+                            self.nav_click(Route::Library, cx),
+                            self.route() == Route::Library,
+                        )),
+                )
+                .child(div().mx(px(16.)).my(px(12.)).h(px(1.)).bg(rgba(0xFFFFFF38)))
+                .child(
+                    div()
+                        .px(px(20.))
+                        .pb(px(6.))
+                        .text_size(px(11.))
+                        .text_color(rgba(0xFFFFFFA8))
+                        .child("PLAYLISTS"),
+                )
+                .child(
+                    div().flex_1().min_h_0().children(
+                        crate::state::playlists()
+                            .iter()
+                            .enumerate()
+                            .map(|(i, p)| {
+                                let on = Box::new(cx.listener(|this, _, _, cx| {
+                                    this.navigate(Route::Playlist);
+                                    cx.notify();
+                                }));
+                                self.playlist_row(i as u64, p.clone(), on)
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
+                )
+            })
+            .when(self.folded, |s| {
+                s.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .pt(px(4.))
+                        .gap(px(2.))
+                        .child(self.nav_icon(
+                            "nvi-home",
+                            "home",
+                            self.nav_click(Route::Home, cx),
+                            self.route() == Route::Home,
+                        ))
+                        .child(self.nav_icon(
+                            "nvi-explore",
+                            "compass",
+                            self.nav_click(Route::Explore, cx),
+                            self.route() == Route::Explore,
+                        ))
+                        .child(self.nav_icon(
+                            "nvi-library",
+                            "library",
+                            self.nav_click(Route::Library, cx),
+                            self.route() == Route::Library,
+                        ))
+                        .children(
+                            crate::state::playlists()
+                                .iter()
+                                .take(4)
+                                .enumerate()
+                                .map(|(i, p)| {
+                                    div()
+                                        .id(ElementId::NamedInteger("fpl".into(), i as u64))
+                                        .mt(px(6.))
+                                        .size(px(34.))
+                                        .rounded(px(6.))
+                                        .bg(rgb(p.art))
+                                        .cursor_pointer()
+                                        .hover(|s| s.opacity(0.85))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.navigate(Route::Playlist);
+                                            cx.notify();
+                                        }))
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                )
+            })
+    }
+
+    fn sidebar_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .h(px(56.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(12.))
+            .child(
+                div()
+                    .id("burger")
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(32.))
+                    .rounded(px(16.))
+                    .hover(|s| s.bg(rgba(0xFFFFFF1F)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.folded = !this.folded;
+                        cx.notify();
+                    }))
+                    .child(ic("menu", 18., rgba(0xFFFFFFFF))),
+            )
+            .child(
+                svg()
+                    .path(SharedString::from("logo.svg"))
+                    .size(px(30.))
+                    .text_color(rgba(0xFFFFFFFF)),
+            )
+            .when(!self.folded, |s| {
+                s.child(
+                    div()
+                        .font_family("Figtree")
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(17.))
+                        .child("FasTUBE"),
+                )
+            })
+    }
+
+    fn nav_item(
+        &self,
+        id: &'static str,
+        icon_name: &str,
+        label: &'static str,
+        on: OnClick,
+        active: bool,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .px(px(12.))
+            .py(px(9.))
+            .rounded(px(8.))
+            .text_size(px(14.))
+            .when(active, |s| {
+                s.bg(rgba(0xFFFFFF29))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba(0xFFFFFFFF))
+            })
+            .when(!active, |s| s.text_color(rgba(0xFFFFFFD9)))
+            .hover(|s| s.bg(rgba(0xFFFFFF1A)))
+            .on_click(on)
+            .child(ic(icon_name, 18., rgba(0xFFFFFFFF)))
+            .child(label)
+    }
+
+    fn nav_icon(
+        &self,
+        id: &'static str,
+        icon_name: &str,
+        on: OnClick,
+        active: bool,
+    ) -> impl IntoElement {
+        div()
+            .id(id)
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(40.))
+            .rounded(px(10.))
+            .when(active, |s| s.bg(rgba(0xFFFFFF29)))
+            .hover(|s| s.bg(rgba(0xFFFFFF1A)))
+            .on_click(on)
+            .child(ic(icon_name, 18., rgba(0xFFFFFFFF)))
+    }
+
+    fn nav_click(&self, route: Route, cx: &mut Context<Self>) -> OnClick {
+        Box::new(cx.listener(move |this, _, _, cx| {
+            this.navigate(route);
+            cx.notify();
+        }))
+    }
+
+    fn playlist_row(&self, i: u64, p: crate::state::PlaylistRow, on: OnClick) -> impl IntoElement {
+        div()
+            .id(ElementId::NamedInteger("pl".into(), i))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(10.))
+            .py(px(6.))
+            .mx(px(8.))
+            .mb(px(2.))
+            .rounded(px(8.))
+            .hover(|s| s.bg(rgba(0xFFFFFF1A)))
+            .on_click(on)
+            .child(div().size(px(36.)).rounded(px(6.)).bg(rgb(p.art)))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba(0xFFFFFFFF))
+                            .truncate()
+                            .child(p.name),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgba(0xFFFFFF9E))
+                            .child(format!("{} - {}", p.owner, p.meta)),
+                    ),
+            )
+    }
+
+    // ---------- top bar (transparent over the content gradient) ----------
+
+    pub fn top_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let can_back = self.hist_pos > 0;
+        let can_fwd = self.hist_pos + 1 < self.history.len();
+        div()
+            .h(px(56.))
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .pl(px(8.))
+            .child(self.tbtn(
+                "tb-back",
+                "chev-left",
+                can_back,
+                cx.listener(|this, _, _, cx| {
+                    if this.hist_pos > 0 {
+                        this.hist_pos -= 1;
+                        cx.notify();
+                    }
+                }),
+            ))
+            .child(self.tbtn(
+                "tb-fwd",
+                "chev-right",
+                can_fwd,
+                cx.listener(|this, _, _, cx| {
+                    if this.hist_pos + 1 < this.history.len() {
+                        this.hist_pos += 1;
+                        cx.notify();
+                    }
+                }),
+            ))
+            .child(self.tbtn(
+                "tb-refresh",
+                "refresh",
+                true,
+                cx.listener(|this, _, _, cx| {
+                    this.toast("Reloaded");
+                    cx.notify();
+                }),
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .max_w(px(560.))
+                    .mx(px(10.))
+                    .h(px(38.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(14.))
+                    .rounded(px(19.))
+                    .bg(t.surface())
+                    .border_1()
+                    .border_color(t.line())
+                    .child(ic("search", 16., t.fg3()))
+                    .child(
+                        gpui_kit::component::input::Input::new(&self.search)
+                            .h_full()
+                            .flex_1(),
+                    ),
+            )
+            .child(
+                // caption pill: flush with the window top-right corner
+                div()
+                    .h(px(56.))
+                    .flex()
+                    .flex_none()
+                    .items_start()
+                    .ml_auto()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .h(px(34.))
+                            .pl(px(8.))
+                            .pr(px(4.))
+                            .bg(t.raised())
+                            .border_1()
+                            .border_color(t.line())
+                            .border_r_0()
+                            .border_t_0()
+                            .rounded_bl(px(16.))
+                            .child(
+                                div()
+                                    .id("pfp")
+                                    .cursor_pointer()
+                                    .size(px(24.))
+                                    .rounded_full()
+                                    .bg(rgb(0xA24DFF))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .hover(|s| s.opacity(0.9))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.settings_open = true;
+                                        this.settings_tab = 3;
+                                        cx.notify();
+                                    }))
+                                    .child(ic("user", 13., rgba(0xFFFFFFFF))),
+                            )
+                            .child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(t.line()))
+                            .child(self.cap_btn(
+                                "cap-min",
+                                "minus",
+                                cx.listener(|_, _, window, _| {
+                                    window.minimize_window();
+                                }),
+                            ))
+                            .child(self.cap_btn(
+                                "cap-max",
+                                "square",
+                                cx.listener(|_, _, window, _| {
+                                    window.zoom_window();
+                                }),
+                            ))
+                            .child(self.cap_btn(
+                                "cap-close",
+                                "x",
+                                cx.listener(|_, _, window, _| {
+                                    window.remove_window();
+                                }),
+                            )),
+                    ),
+            )
+    }
+
+    fn tbtn(
+        &self,
+        id: &'static str,
+        icon_name: &str,
+        enabled: bool,
+        on: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .id(id)
+            .cursor_pointer()
+            .size(px(34.))
+            .rounded(px(17.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(t.fg2())
+            .when(enabled, |s| {
+                s.hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+            })
+            .when(!enabled, |s| s.opacity(0.35))
+            .on_click(on)
+            .child(ic(icon_name, 17., rgba(0x00000000)))
+    }
+
+    fn cap_btn(
+        &self,
+        id: &'static str,
+        icon_name: &str,
+        on: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .id(id)
+            .cursor_pointer()
+            .w(px(30.))
+            .h(px(26.))
+            .rounded(px(13.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(t.fg2())
+            .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+            .on_click(on)
+            .child(ic(icon_name, 13., rgba(0x00000000)))
+    }
+
+    // ---------- player bar ----------
+
+    pub fn player_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let pos = self.clock.position();
+        let dur = self.clock.dur;
+        let white = rgba(0xFFFFFFFF);
+        let play_icon = if self.clock.playing() {
+            "pause"
+        } else {
+            "play"
+        };
+
+        div()
+            .h(px(88.))
+            .flex_none()
+            .relative()
+            .bg(t.bar())
+            .text_color(white)
+            // progress line on the top edge (accent_a), click-to-seek in 24 steps
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(3.))
+                    .bg(rgba(0xFFFFFF2E))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(relative((pos / dur) as f32))
+                            .bg(t.accent_a()),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(12.))
+                    .flex()
+                    .children(
+                        (0..24)
+                            .map(|i| {
+                                div()
+                                    .id(ElementId::NamedInteger("seek".into(), i))
+                                    .flex_1()
+                                    .h_full()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(rgba(0xFFFFFF26)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.clock.seek(dur * (i as f64 + 0.5) / 24.);
+                                        cx.notify();
+                                    }))
+                            })
+                            .collect::<Vec<_>>(),
+                    ),
+            )
+            .child(
+                div()
+                    .h_full()
+                    .px(px(16.))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .size(px(54.))
+                            .flex_none()
+                            .rounded(px(8.))
+                            .bg(rgb(0x0F3B52)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(NOW_PLAYING.0),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgba(0xFFFFFF9E))
+                                    .truncate()
+                                    .child(NOW_PLAYING.1),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(4.))
+                                    .mt(px(4.))
+                                    .child(self.pbtn_small(
+                                        "pb-listplus",
+                                        "list-plus",
+                                        false,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.toast("Add to playlist (M4)");
+                                            cx.notify();
+                                        }),
+                                    ))
+                                    .child(self.pbtn_small(
+                                        "pb-more",
+                                        "more",
+                                        false,
+                                        cx.listener(|this, _, _, cx| {
+                                            this.toast("Song menu (M5)");
+                                            cx.notify();
+                                        }),
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(self.pbtn(
+                                "pb-shuf",
+                                "shuffle",
+                                self.shuffle,
+                                cx.listener(|this, _, _, cx| {
+                                    this.shuffle = !this.shuffle;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(self.pbtn(
+                                "pb-prev",
+                                "skip-back",
+                                false,
+                                cx.listener(|this, _, _, cx| {
+                                    this.clock.seek(0.);
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(
+                                div()
+                                    .id("playpause")
+                                    .cursor_pointer()
+                                    .size(px(44.))
+                                    .rounded_full()
+                                    .bg(white)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_color(rgb(0x111111))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.clock.toggle();
+                                        cx.notify();
+                                    }))
+                                    .child(ic(play_icon, 18., rgba(0x111111FF))),
+                            )
+                            .child(self.pbtn(
+                                "pb-next",
+                                "skip-fwd",
+                                false,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toast("Next (M2)");
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(self.pbtn(
+                                "pb-repeat",
+                                "repeat",
+                                self.repeat,
+                                cx.listener(|this, _, _, cx| {
+                                    this.repeat = !this.repeat;
+                                    cx.notify();
+                                }),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .ml_auto()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgba(0xFFFFFFC2))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(format!("{} / {}", fmt_secs(pos), fmt_secs(dur))),
+                            )
+                            .child(self.pbtn(
+                                if self.muted { "pb-mute" } else { "pb-vol" },
+                                if self.muted { "volume-x" } else { "volume-2" },
+                                false,
+                                cx.listener(|this, _, _, cx| {
+                                    this.muted = !this.muted;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(
+                                div()
+                                    .w(px(110.))
+                                    .h(px(4.))
+                                    .rounded(px(2.))
+                                    .bg(rgba(0xFFFFFF33))
+                                    .relative()
+                                    .child(
+                                        div()
+                                            .h_full()
+                                            .w(relative(self.volume as f32 / 100.))
+                                            .rounded(px(2.))
+                                            .bg(white),
+                                        // (click zones below set discrete steps; drag comes with a real slider study)
+                                    )
+                                    .child(
+                                        div().absolute().inset_0().flex().children(
+                                            (0..12)
+                                                .map(|i| {
+                                                    div()
+                                                        .id(ElementId::NamedInteger(
+                                                            "vseg".into(),
+                                                            i,
+                                                        ))
+                                                        .flex_1()
+                                                        .h_full()
+                                                        .cursor_pointer()
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                this.volume =
+                                                                    ((i + 1) * 100 / 12) as i32;
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                })
+                                                .collect::<Vec<_>>(),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgba(0xFFFFFFE6))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(format!("{}%", self.volume)),
+                            )
+                            .child(self.pbtn(
+                                "pb-devices",
+                                "devices",
+                                self.devices_open,
+                                cx.listener(|this, _, _, cx| {
+                                    this.devices_open = !this.devices_open;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(self.pbtn(
+                                "pb-lyrics",
+                                "mic",
+                                self.lyrics_lit,
+                                cx.listener(|this, _, _, cx| {
+                                    this.lyrics_lit = !this.lyrics_lit;
+                                    if this.lyrics_lit {
+                                        this.queue_lit = false;
+                                    }
+                                    this.toast("Lyrics panel lands in M5");
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(self.pbtn(
+                                "pb-queue",
+                                "queue",
+                                self.queue_lit,
+                                cx.listener(|this, _, _, cx| {
+                                    this.queue_lit = !this.queue_lit;
+                                    if this.queue_lit {
+                                        this.lyrics_lit = false;
+                                    }
+                                    this.toast("Queue panel lands in M5");
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(self.pbtn(
+                                "pb-fullscreen",
+                                "fullscreen",
+                                false,
+                                cx.listener(|this, _, _, cx| {
+                                    this.toast("Fullscreen lands in M6");
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
+            )
+    }
+
+    fn pbtn_small(
+        &self,
+        id: &'static str,
+        icon_name: &str,
+        lit: bool,
+        on: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .id(id)
+            .cursor_pointer()
+            .size(px(26.))
+            .rounded(px(13.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(if lit { t.accent_a() } else { rgba(0xFFFFFFC2) })
+            .hover(|s| s.bg(rgba(0xFFFFFF26)))
+            .on_click(on)
+            .child(ic(icon_name, 14., rgba(0x00000000)))
+    }
+
+    fn pbtn(
+        &self,
+        id: &'static str,
+        icon_name: &str,
+        lit: bool,
+        on: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .id(id)
+            .cursor_pointer()
+            .size(px(36.))
+            .rounded(px(18.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(if lit { t.accent_a() } else { rgba(0xFFFFFFD9) })
+            .hover(|s| s.bg(rgba(0xFFFFFF26)).text_color(rgba(0xFFFFFFFF)))
+            .on_click(on)
+            .child(ic(icon_name, 17., rgba(0x00000000)))
+    }
+}

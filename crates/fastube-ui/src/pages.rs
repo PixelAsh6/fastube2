@@ -1,0 +1,607 @@
+// Pages: Home, Explore, Library, Playlist. Wireframe fixture data only (M3/M4 add the real
+// catalog); the playlist table is virtualized. Listeners are built at call sites so helper
+// fns stay 'static.
+
+use crate::appview::AppView;
+use crate::state::{MOODS, Route, tracks};
+use gpui::prelude::*;
+use gpui::{
+    Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative, rgb, rgba,
+    uniform_list,
+};
+
+type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>;
+
+fn art_swatch(art: u32, size: f32, radius: f32) -> impl IntoElement {
+    div()
+        .w(px(size))
+        .h(px(size))
+        .flex_none()
+        .rounded(px(radius))
+        .bg(rgb(art))
+}
+
+impl AppView {
+    pub fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.route() {
+            Route::Home => self.home(window, cx).into_any_element(),
+            Route::Explore => self.explore(window, cx).into_any_element(),
+            Route::Library => self.library(window, cx).into_any_element(),
+            Route::Playlist => self.playlist(window, cx).into_any_element(),
+        }
+    }
+
+    fn section_title(&self, label: &'static str) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .font_family("Figtree")
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(20.))
+            .text_color(t.fg())
+            .child(label)
+    }
+
+    fn mood_chip(&self, label: &'static str, on: OnClick) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .id(ElementId::NamedInteger("chip".into(), label.len() as u64))
+            .cursor_pointer()
+            .px(px(14.))
+            .py(px(6.))
+            .rounded(px(16.))
+            .text_size(px(12.5))
+            .text_color(t.fg2())
+            .bg(t.surface())
+            .border_1()
+            .border_color(t.line())
+            .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+            .on_click(on)
+            .child(label)
+    }
+
+    fn mix_row(&self, i: usize, title: &'static str, sub: String, on: OnClick) -> impl IntoElement {
+        let t = self.theme();
+        let art = [
+            0x1d4e89u32,
+            0x6d1a1a,
+            0x1a3a1a,
+            0x2b1a4d,
+            0x4d3800,
+            0x111111,
+            0x560a0a,
+            0x0b3d3b,
+        ][i % 8];
+        div()
+            .id(ElementId::NamedInteger("mix".into(), i as u64))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .w(relative(0.5))
+            .min_w(px(280.))
+            .px(px(8.))
+            .py(px(5.))
+            .rounded(px(8.))
+            .hover(move |s| s.bg(t.hover()))
+            .on_click(on)
+            .child(art_swatch(art, 38., 6.))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(t.fg())
+                            .truncate()
+                            .child(title),
+                    )
+                    .child(div().text_size(px(11.5)).text_color(t.fg3()).child(sub)),
+            )
+    }
+
+    fn card(&self, i: usize, title: &'static str, sub: String, on: OnClick) -> impl IntoElement {
+        let t = self.theme();
+        let art = [
+            0x111111u32,
+            0x6d1a1a,
+            0x4d3800,
+            0x1d4e89,
+            0x2b1a4d,
+            0x0b3d3b,
+            0x1a3a1a,
+            0x560a0a,
+        ][i % 8];
+        div()
+            .id(ElementId::NamedInteger("card".into(), i as u64))
+            .cursor_pointer()
+            .flex_none()
+            .w(px(164.))
+            .items_start()
+            .on_click(on)
+            .child(
+                div()
+                    .size(px(164.))
+                    .rounded(px(10.))
+                    .bg(rgb(art))
+                    .hover(|s| s.opacity(0.88)),
+            )
+            .child(
+                div()
+                    .mt(px(8.))
+                    .text_size(px(13.))
+                    .text_color(t.fg())
+                    .truncate()
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(t.fg3())
+                    .truncate()
+                    .child(sub),
+            )
+    }
+
+    pub fn home(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mixes = [
+            ("Medusa", "Aerozen - 2.2M plays"),
+            ("Desire", "Morris - 21M plays"),
+            ("You'll Never Find Me", "Korn - 23M plays"),
+            ("Criminal", "Smiley feat. Kaan - 2M plays"),
+            ("schimbari", "OSCAR, Stefan Costea - 8M plays"),
+            ("Tenebre Rosso Sangue", "KEYGEN CHURCH - 9M plays"),
+            ("Undeva in Balkani", "Puya - 87M plays"),
+            ("Sexy Bitch", "David Guetta - 1B plays"),
+        ];
+        let covers = [
+            ("Replay Mix", "Mix - YouTube Music"),
+            ("VALIDARE", "Song - Oscar"),
+            ("Change", "Song - Puya"),
+            ("RAMAS BUN", "Song - RAVA"),
+            ("Reaching into Infinity", "Song - Dragonforce"),
+            ("Buji", "Song - Azteca"),
+            ("Waterboy Freestyle", "Song - Oscar"),
+            ("Vampiri", "Song - Oscar"),
+        ];
+        let t = self.theme();
+        div()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div().flex().flex_wrap().gap(px(8.)).children(
+                    MOODS
+                        .iter()
+                        .map(|m| {
+                            let on = cx.listener(move |this, _, _, cx| {
+                                this.toast(format!("{} mood: comes with recommendations (M3)", m));
+                                cx.notify();
+                            });
+                            self.mood_chip(m, Box::new(on))
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+            .child(self.section_title("Song mixes"))
+            .child(
+                div().flex().flex_wrap().gap(px(6.)).children(
+                    mixes
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (a, b))| {
+                            let on = cx.listener(|this, _, _, cx| {
+                                this.toast("Playing (M2 wires real playback)");
+                                cx.notify();
+                            });
+                            self.mix_row(i, a, b.to_string(), Box::new(on))
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+            .child(
+                div()
+                    .mt(px(14.))
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .child(self.section_title("Listen again"))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(t.fg3())
+                            .child("horizontal shelf (scroll) lands with M4 data"),
+                    ),
+            )
+            .child(
+                div().flex().flex_row().gap(px(14.)).children(
+                    covers
+                        .iter()
+                        .enumerate()
+                        .map(|(i, (a, b))| {
+                            let on = cx.listener(|this, _, _, cx| {
+                                this.navigate(Route::Playlist);
+                                cx.notify();
+                            });
+                            self.card(i, a, b.to_string(), Box::new(on))
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+            .child(self.section_title("Covers and remixes"))
+            .child(
+                div().flex().flex_wrap().gap(px(6.)).children(
+                    mixes
+                        .iter()
+                        .rev()
+                        .enumerate()
+                        .map(|(i, (a, b))| {
+                            let on = cx.listener(|this, _, _, cx| {
+                                this.toast("Playing (M2 wires real playback)");
+                                cx.notify();
+                            });
+                            self.mix_row(i + 8, a, b.to_string(), Box::new(on))
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+    }
+
+    pub fn explore(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        div()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(self.section_title("New releases"))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child("Charts, new releases and moods land in M4 with the catalog."),
+            )
+            .child(self.section_title("Charts"))
+            .child(
+                div().flex().flex_wrap().gap(px(6.)).children(
+                    MOODS
+                        .iter()
+                        .map(|m| {
+                            let on = cx.listener(move |this, _, _, cx| {
+                                this.toast(format!("{} mood: comes with recommendations (M3)", m));
+                                cx.notify();
+                            });
+                            self.mood_chip(m, Box::new(on))
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+    }
+
+    pub fn library(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let tabs = [
+            "Playlists",
+            "Liked songs",
+            "Albums",
+            "Artists",
+            "History",
+            "Downloads",
+        ];
+        div()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div().flex().flex_wrap().gap(px(8.)).children(
+                    tabs.iter()
+                        .enumerate()
+                        .map(|(i, tab)| {
+                            let tab = *tab;
+                            let on = cx.listener(move |this, _, _, cx| {
+                                this.toast(format!("{}: filled in M4", tab));
+                                cx.notify();
+                            });
+                            let on_tab = i == 0;
+                            div()
+                                .id(ElementId::NamedInteger("libtab".into(), i as u64))
+                                .cursor_pointer()
+                                .px(px(14.))
+                                .py(px(6.))
+                                .rounded(px(16.))
+                                .text_size(px(12.5))
+                                .when(on_tab, |s| s.bg(t.hover()).text_color(t.fg()))
+                                .when(!on_tab, |s| s.bg(t.surface()).text_color(t.fg2()))
+                                .border_1()
+                                .border_color(t.line())
+                                .hover(move |s| s.bg(t.hover()))
+                                .on_click(on)
+                                .child(tab)
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+            .child(
+                div().flex().flex_wrap().gap(px(14.)).children(
+                    crate::state::playlists()
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            let on = cx.listener(|this, _, _, cx| {
+                                this.navigate(Route::Playlist);
+                                cx.notify();
+                            });
+                            self.card(i, p.name, format!("{} - {}", p.owner, p.meta), Box::new(on))
+                        })
+                        .collect::<Vec<_>>(),
+                ),
+            )
+    }
+
+    pub fn playlist(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let filter = self.filter.read(cx).value().to_lowercase();
+        let rows: Vec<(usize, crate::state::Track)> = tracks()
+            .iter()
+            .enumerate()
+            .filter(|(_, tr)| {
+                filter.is_empty()
+                    || tr.title.to_lowercase().contains(&filter)
+                    || tr.artist.to_lowercase().contains(&filter)
+            })
+            .map(|(i, tr)| (i, tr.clone()))
+            .collect();
+
+        div()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_end()
+                    .gap(px(22.))
+                    .child(art_swatch(0x6d1a1a, 180., 10.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(t.fg2())
+                                    .child("PLAYLIST"),
+                            )
+                            .child(
+                                div()
+                                    .font_family("Figtree")
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_size(px(32.))
+                                    .text_color(t.fg())
+                                    .child("Ash | Metal & Breakcore"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(t.fg2())
+                                    .child("PixelAsh - 2 saves - 1,742 songs, 123 hr 0 min"),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .id("pl-play")
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .h(px(40.))
+                            .px(px(22.))
+                            .rounded(px(20.))
+                            .bg(t.accent_a())
+                            .text_color(rgb(0x101014))
+                            .font_weight(FontWeight::BOLD)
+                            .hover(|s| s.opacity(0.92))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toast("Playing playlist (M2 wires audio)");
+                                cx.notify();
+                            }))
+                            .child("Play"),
+                    )
+                    .child(
+                        div()
+                            .id("pl-shuffle")
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .h(px(34.))
+                            .px(px(14.))
+                            .rounded(px(17.))
+                            .bg(t.surface())
+                            .border_1()
+                            .border_color(t.line())
+                            .text_size(px(12.5))
+                            .text_color(t.fg2())
+                            .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toast("Shuffle play (M2)");
+                                cx.notify();
+                            }))
+                            .child("Shuffle"),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .h(px(34.))
+                            .px(px(14.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(17.))
+                            .bg(t.surface())
+                            .border_1()
+                            .border_color(t.line())
+                            .text_size(px(12.5))
+                            .text_color(t.fg3())
+                            .child("Sort: Title"),
+                    )
+                    .child(
+                        div()
+                            .h(px(34.))
+                            .min_w(px(180.))
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .px(px(14.))
+                            .rounded(px(17.))
+                            .bg(t.surface())
+                            .border_1()
+                            .border_color(t.line())
+                            .child(
+                                gpui_kit::component::input::Input::new(&self.filter)
+                                    .h_full()
+                                    .flex_1(),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .border_b_1()
+                    .border_color(t.line())
+                    .text_size(px(11.))
+                    .text_color(t.fg3())
+                    .child(div().w(px(30.)).child("#"))
+                    .child(div().flex_1().min_w_0().child("TITLE"))
+                    .child(div().w(px(200.)).child("ALBUM"))
+                    .child(div().w(px(110.)).child("DATE ADDED"))
+                    .child(div().w(px(50.)).text_right().child("LEN")),
+            )
+            .child(
+                div().flex_1().min_h_0().child(
+                    uniform_list("tracks", rows.len(), {
+                        move |range, _window, _cx| {
+                            rows[range.clone()]
+                                .iter()
+                                .map(|(i, tr)| track_row(*i, tr.clone()))
+                                .collect::<Vec<_>>()
+                        }
+                    })
+                    .h_full(),
+                ),
+            )
+    }
+}
+
+fn track_row(i: usize, tr: crate::state::Track) -> impl IntoElement {
+    div()
+        .id(ElementId::NamedInteger("tr".into(), i as u64))
+        .flex()
+        .flex_row()
+        .items_center()
+        .px(px(10.))
+        .py(px(6.))
+        .rounded(px(6.))
+        .hover(move |s| s.bg(gpui::rgba(0xFFFFFF12)))
+        .child(
+            div()
+                .w(px(30.))
+                .text_size(px(12.))
+                .text_color(rgba(0x8A8390FF))
+                .child(format!("{}", i + 1)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.))
+                .child(art_swatch(tr.art, 36., 6.))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .truncate()
+                                        .child(tr.title),
+                                )
+                                .when(tr.explicit, |s| {
+                                    s.child(
+                                        div()
+                                            .px(px(3.))
+                                            .text_size(px(9.))
+                                            .rounded(px(3.))
+                                            .border_1()
+                                            .border_color(rgba(0x8A8390FF))
+                                            .text_color(rgba(0x8A8390FF))
+                                            .child("E"),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(rgba(0x8A8390FF))
+                                .truncate()
+                                .child(tr.artist),
+                        ),
+                ),
+        )
+        .child(
+            div()
+                .w(px(200.))
+                .text_size(px(12.))
+                .text_color(rgba(0xB9B2BFFF))
+                .truncate()
+                .child(tr.album),
+        )
+        .child(
+            div()
+                .w(px(110.))
+                .text_size(px(12.))
+                .text_color(rgba(0xB9B2BFFF))
+                .child(tr.date),
+        )
+        .child(
+            div()
+                .w(px(50.))
+                .text_size(px(12.))
+                .text_color(rgba(0xB9B2BFFF))
+                .text_right()
+                .child(tr.dur),
+        )
+        .child(
+            div()
+                .w(px(30.))
+                .text_right()
+                .text_color(rgba(0x8A8390FF))
+                .child(":"),
+        )
+}
