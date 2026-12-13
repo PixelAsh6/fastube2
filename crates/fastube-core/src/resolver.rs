@@ -163,7 +163,7 @@ impl Resolver {
 /// Player JS source with the ytcfg URL; used by tests and the future HTTPS path.
 #[allow(dead_code)]
 pub fn player_source() -> Result<String, String> {
-    let cfg = ytcfg::get(http::agent());
+    let cfg = ytcfg::get();
     if cfg.player_js.is_empty() {
         return Err("no player JS url".into());
     }

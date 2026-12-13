@@ -8,7 +8,7 @@ use crate::ytcfg;
 const HOST: &str = "https://music.youtube.com/youtubei/v1";
 
 fn context() -> serde_json::Value {
-    let cfg = ytcfg::get(http::agent());
+    let cfg = ytcfg::get();
     serde_json::json!({
         "client": {
             "clientName": "WEB_REMIX",
@@ -22,7 +22,7 @@ fn context() -> serde_json::Value {
 }
 
 fn endpoint(name: &str) -> String {
-    let cfg = ytcfg::get(http::agent());
+    let cfg = ytcfg::get();
     match &cfg.api_key {
         Some(key) => format!("{HOST}/{name}?key={key}&prettyPrint=false"),
         None => format!("{HOST}/{name}?prettyPrint=false"),
@@ -53,7 +53,7 @@ pub fn player(video_id: &str) -> Result<serde_json::Value, String> {
 }
 
 pub fn player_js_source() -> Result<String, String> {
-    let cfg = ytcfg::get(http::agent());
+    let cfg = ytcfg::get();
     if cfg.player_js.is_empty() {
         return Err("no player JS URL in ytcfg".into());
     }

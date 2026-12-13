@@ -26,3 +26,4 @@ desktop.ini
 # Reference material and downloaded tools stay out of the repo
 reference/
 tools/bin/
+*.log

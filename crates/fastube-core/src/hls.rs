@@ -3,7 +3,6 @@
 // raw AAC into one .aac file, which symphonia's AdtsReader probes and decodes (feature
 // 'aac' already enabled in the workspace). PO-token-free per the December 2026 guide.
 
-use std::io::Read;
 use std::path::PathBuf;
 
 use crate::http;
@@ -36,12 +35,12 @@ pub fn build_aac(
     let tmp = out_path.with_extension("part");
 
     {
+        use std::io::Write;
         let mut out = std::fs::File::create(&tmp).map_err(|e| format!("temp create: {e}"))?;
         let mut written = 0usize;
         for (i, seg) in segments.iter().enumerate() {
             let bytes = http::get_bytes(seg).ok_or_else(|| format!("segment {i} fetch failed"))?;
             let aac = strip_ts_to_adts(&bytes);
-            use std::io::Write;
             out.write_all(&aac)
                 .map_err(|e| format!("segment write: {e}"))?;
             written += aac.len();
@@ -153,12 +152,5 @@ mod tests {
     #[test]
     fn empty_segment_maps_to_empty() {
         assert!(strip_ts_to_adts(&[0x47; 4]).is_empty());
-    }
-
-    #[test]
-    fn reads_http_helper_types() {
-        // Compile-time sanity for the Reader import used by segment downloads.
-        fn takes_reader<R: Read>(_: R) {}
-        takes_reader(std::io::empty());
     }
 }

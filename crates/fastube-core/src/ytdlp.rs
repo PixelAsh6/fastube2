@@ -23,10 +23,12 @@ pub fn ensure_installed() -> Result<PathBuf, String> {
     std::fs::create_dir_all(bin_dir()).map_err(|e| format!("bin dir: {e}"))?;
     let exe = bin_dir().join("yt-dlp.exe");
     let stale = std::fs::metadata(&exe)
-        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|m| m.modified().ok())
         .map(|t| {
             t.elapsed()
                 .map(|e| e > Duration::from_secs(REFRESH_DAYS * 86400))
+                .unwrap_or(true)
         })
         .unwrap_or(true);
     if !stale {

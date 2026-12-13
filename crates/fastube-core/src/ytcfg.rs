@@ -17,9 +17,9 @@ const FALLBACK_CLIENT_VERSION: &str = "1.20260707.12.00";
 
 /// Ytcfg from the live page; falls back to the researched client version if the page fetch
 /// fails (offline or shape change) so the engine can still try.
-pub fn get(agent: &ureq::Agent) -> &'static YtCfg {
+pub fn get() -> &'static YtCfg {
     CFG.get_or_init(|| {
-        fetch(agent).unwrap_or(YtCfg {
+        fetch().unwrap_or(YtCfg {
             client_version: FALLBACK_CLIENT_VERSION.into(),
             player_js: String::new(),
             api_key: None,
@@ -27,8 +27,8 @@ pub fn get(agent: &ureq::Agent) -> &'static YtCfg {
     })
 }
 
-fn fetch(agent: &ureq::Agent) -> Option<YtCfg> {
-    let html = http::get_text(agent, "https://music.youtube.com/")?;
+fn fetch() -> Option<YtCfg> {
+    let html = http::get_text("https://music.youtube.com/")?;
     let client_version = extract_ytcfg_string(&html, "INNERTUBE_CLIENT_VERSION")
         .unwrap_or_else(|| FALLBACK_CLIENT_VERSION.into());
     let player_js = extract_ytcfg_string(&html, "PLAYER_JS_URL")
