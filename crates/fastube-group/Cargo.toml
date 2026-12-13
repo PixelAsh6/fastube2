@@ -1,0 +1,10 @@
+[package]
+name = "fastube-group"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "FasTUBE group listening: room state machine, permissions, handover (no I/O)"
+
+[dependencies]
+fastube-proto = { path = "../fastube-proto" }

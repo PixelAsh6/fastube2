@@ -2031,6 +2031,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fastube-group"
+version = "0.1.0"
+dependencies = [
+ "fastube-proto",
+]
+
+[[package]]
 name = "fastube-proto"
 version = "0.1.0"
 dependencies = [
