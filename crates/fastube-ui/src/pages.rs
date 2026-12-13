@@ -222,7 +222,7 @@ impl AppView {
     }
 
     /// Real home feed: one wrapped tile row per carousel section from WEB_REMIX.
-    fn feed_sections(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn feed_sections(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let sections = self.home_feed.clone().unwrap_or_default();
         let mut rows = Vec::new();
         for (title, items) in &sections {
@@ -236,7 +236,7 @@ impl AppView {
         title: &str,
         items: &[crate::appview::FeedItem],
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let mut tiles = Vec::new();
         for (i, (meta, _)) in items.iter().enumerate() {
             tiles.push(self.feed_tile(meta, i, cx));
@@ -254,7 +254,7 @@ impl AppView {
         meta: &fastube_core::TrackMeta,
         i: usize,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let t = self.theme();
         let id = meta.id.clone();
         let pid = meta.playlist_id.clone();
