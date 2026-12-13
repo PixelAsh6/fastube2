@@ -158,7 +158,9 @@ impl AppView {
         }
     }
 
-    /// TrackEnded: advance in the --file playlist or stop.
+    /// TrackEnded: advance in the --file playlist or stop. Auto-advance hard-opens (gapless
+    /// sequential play); the crossfade is for manual mid-play switches, not for fading in
+    /// from an already-drained track.
     pub fn audio_advance(&mut self) {
         let Some(eng) = self.audio.as_ref() else {
             return;
@@ -166,7 +168,14 @@ impl AppView {
         let next = self.audio_idx + 1;
         if next < self.audio_playlist.len() {
             let path = self.audio_playlist[next].clone();
-            match eng.open_file(&path) {
+            use fastube_audio::{Style, Transition};
+            eng.set_transition(Transition {
+                style: Style::Gapless,
+                ..Transition::default()
+            });
+            let opened = eng.open_file(&path);
+            eng.set_transition(Transition::default());
+            match opened {
                 Ok(()) => {
                     self.audio_idx = next;
                     self.toast(format!("Playing {}", track_label(&path)));
@@ -190,6 +199,11 @@ impl AppView {
         for ev in events {
             match ev {
                 AudioEvent::TrackEnded => self.audio_advance(),
+                AudioEvent::AudibleEnd => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.audible_end();
+                    }
+                }
                 AudioEvent::DecodeFailed(e) => self.toast(format!("Decode error: {e}")),
             }
         }

@@ -42,6 +42,11 @@ impl PositionClock {
     pub fn position_secs(&self) -> f64 {
         self.frames.load(Ordering::Relaxed) as f64 / self.rate.load(Ordering::Relaxed) as f64
     }
+
+    /// Raw consumed-frame counter (fade scheduling input).
+    pub fn frames(&self) -> u64 {
+        self.frames.load(Ordering::Relaxed)
+    }
 }
 
 impl Default for PositionClock {
