@@ -8,6 +8,7 @@ pub enum Route {
     Explore,
     Library,
     Playlist,
+    Search,
 }
 
 pub fn history_push(history: &mut Vec<Route>, pos: &mut usize, route: Route) {

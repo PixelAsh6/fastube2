@@ -27,7 +27,93 @@ impl AppView {
             Route::Explore => self.explore(window, cx).into_any_element(),
             Route::Library => self.library(window, cx).into_any_element(),
             Route::Playlist => self.playlist(window, cx).into_any_element(),
+            Route::Search => self.search_results_page(cx).into_any_element(),
         }
+    }
+
+    /// Live YouTube Music results from the palette search action.
+    fn search_results_page(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let rows = self.search_results.take().unwrap_or_default();
+        div()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(self.section_title("Search results"))
+            .when(rows.is_empty(), |s| {
+                s.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(t.fg3())
+                        .child("No results yet - search from Ctrl+K."),
+                )
+            })
+            .children(
+                rows.into_iter()
+                    .enumerate()
+                    .map(|(i, (meta, cover_bytes))| {
+                        if let Some(bytes) = cover_bytes
+                            && let Some(url) = meta.cover_url.as_deref()
+                        {
+                            self.art.store_url_bytes(url, &bytes);
+                        }
+                        let id = meta.id.clone();
+                        div()
+                            .id(gpui::ElementId::NamedInteger("srow".into(), i as u64))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .rounded(px(8.))
+                            .hover(move |s| s.bg(rgba(0xFFFFFF1A)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.play_url(id.clone());
+                                cx.notify();
+                            }))
+                            .child(
+                                match meta
+                                    .cover_url
+                                    .as_deref()
+                                    .and_then(|u| self.art.get_by_key(u))
+                                {
+                                    Some(img) => gpui::img(crate::art::source(img))
+                                        .size(px(44.))
+                                        .rounded(px(6.))
+                                        .overflow_hidden()
+                                        .into_any_element(),
+                                    None => div()
+                                        .size(px(44.))
+                                        .rounded(px(6.))
+                                        .bg(rgb(0x0F3B52))
+                                        .into_any_element(),
+                                },
+                            )
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(t.fg())
+                                            .truncate()
+                                            .child(meta.title.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(t.fg2())
+                                            .truncate()
+                                            .child(meta.artist.clone()),
+                                    ),
+                            )
+                    }),
+            )
     }
 
     fn section_title(&self, label: &'static str) -> impl IntoElement {

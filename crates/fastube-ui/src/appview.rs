@@ -18,12 +18,15 @@ actions!(fastube, [OpenPalette, CloseOverlay, SwitchOutputAB]);
 
 pub type ResolveEvent = Result<fastube_core::StreamInfo, String>;
 pub type CoverEvent = (String, Vec<u8>);
+pub type SearchHit = (fastube_core::TrackMeta, Option<Vec<u8>>);
+pub type SearchEvent = Result<Vec<SearchHit>, String>;
 
 /// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
 pub struct ResolveChannels {
     pub resolver: Option<std::sync::Arc<fastube_core::Resolver>>,
     pub resolve: (Sender<ResolveEvent>, Receiver<ResolveEvent>),
     pub covers: (Sender<CoverEvent>, Receiver<CoverEvent>),
+    pub search: (Sender<SearchEvent>, Receiver<SearchEvent>),
 }
 
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
@@ -57,6 +60,9 @@ pub struct AppView {
     pub cover_tx: Option<Sender<CoverEvent>>,
     pub cover_rx: Option<Receiver<CoverEvent>>,
     pub current_stream: Option<fastube_core::StreamInfo>,
+    pub search_tx: Option<Sender<SearchEvent>>,
+    pub search_rx: Option<Receiver<SearchEvent>>,
+    pub search_results: Option<Vec<SearchHit>>,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -114,6 +120,7 @@ impl AppView {
             resolver,
             resolve: (resolve_tx, resolve_rx),
             covers: (cover_tx, cover_rx),
+            search: (search_tx, search_rx),
         } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -169,6 +176,9 @@ impl AppView {
             cover_tx: Some(cover_tx),
             cover_rx: Some(cover_rx),
             current_stream: None,
+            search_tx: Some(search_tx),
+            search_rx: Some(search_rx),
+            search_results: None,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
             smtc_timeline_last: None,
@@ -325,6 +335,60 @@ impl AppView {
     /// real catalog entries in M4).
     pub fn play_local_slot(&mut self, slot: usize) {
         self.open_slot(slot, OpenStyle::Fading);
+    }
+
+    /// Palette search: live YouTube Music results on the Search route, covers fetched on
+    /// the worker thread, click = resolve + play via play_url.
+    pub fn search_youtube(&mut self, query: String) {
+        let Some(search_tx) = self.search_tx.clone() else {
+            return;
+        };
+        self.navigate(crate::state::Route::Search);
+        self.toast(format!("Searching: {query}"));
+        std::thread::Builder::new()
+            .name("fastube-search".into())
+            .spawn(
+                move || match fastube_core::innertube::search_songs(&query) {
+                    Ok(mut results) => {
+                        let hits: Vec<SearchHit> = results
+                            .songs
+                            .drain(..10)
+                            .map(|meta| {
+                                let bytes = meta
+                                    .cover_url
+                                    .as_deref()
+                                    .and_then(fastube_core::images::fetch_cover);
+                                (meta, bytes)
+                            })
+                            .collect();
+                        search_tx.send(Ok(hits)).ok();
+                    }
+                    Err(e) => {
+                        search_tx.send(Err(e)).ok();
+                    }
+                },
+            )
+            .ok();
+    }
+
+    /// Drains search results into the state the Search route renders.
+    fn drain_search_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.search_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(hits) => {
+                    let count = hits.len();
+                    self.search_results = Some(hits);
+                    self.toast(format!("{} results", count));
+                }
+                Err(e) => self.toast(format!("Search failed: {e}")),
+            }
+        }
     }
 
     /// Palette URL hook: resolve in the background, play when the local file is ready.
@@ -670,6 +734,10 @@ impl AppView {
                 self.palette_open = false;
                 self.play_url(id);
             }
+            Cmd::Search(query) => {
+                self.palette_open = false;
+                self.search_youtube(query);
+            }
         }
     }
 }
@@ -770,6 +838,7 @@ impl Render for AppView {
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();
+            self.drain_search_events();
             self.drain_smtc_buttons();
             self.push_smtc_state();
         }

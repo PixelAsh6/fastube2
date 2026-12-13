@@ -16,6 +16,7 @@ pub enum Cmd {
     AccentCycle,
     Devices,
     PlayUrl(String),
+    Search(String),
 }
 
 struct Entry {
@@ -74,6 +75,12 @@ impl AppView {
         let query = self.pal_input.read(cx).value().to_lowercase();
         // Paste a YouTube URL: play becomes the top action (user decision, M3).
         let url_id = fastube_core::video_id_from_url(&query);
+        // Non-URL text: offer a live YouTube Music search as the top action too.
+        let search_query = if url_id.is_none() && !query.trim().is_empty() {
+            Some(query.trim().to_string())
+        } else {
+            None
+        };
         let all = entries();
         let shown: Vec<(usize, &Entry)> = all
             .iter()
@@ -120,6 +127,31 @@ impl AppView {
                                     .flex_1(),
                             ),
                     )
+                    .when_some(search_query, |box_el, q| {
+                        let q_label = q.clone();
+                        box_el.child(
+                            div()
+                                .id("pal-search")
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap(px(11.))
+                                .px(px(14.))
+                                .py(px(10.))
+                                .mx(px(6.))
+                                .rounded(px(8.))
+                                .text_size(px(13.))
+                                .text_color(t.fg())
+                                .bg(rgba(0xFFFFFF14))
+                                .hover(move |s| s.bg(t.hover()))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.run_cmd(Cmd::Search(q.clone()));
+                                    cx.notify();
+                                }))
+                                .child(svg_icon("search", 16., t.accent_a()))
+                                .child(format!("Search YouTube Music: {q_label}")),
+                        )
+                    })
                     .when_some(url_id, |box_el, id| {
                         let id_label = id.clone();
                         box_el.child(
