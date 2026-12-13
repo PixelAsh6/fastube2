@@ -7,8 +7,11 @@ pub mod clock;
 pub mod decode;
 pub mod device;
 pub mod engine;
+pub mod mix;
 pub mod queue;
 pub mod ring;
+pub mod smart;
 
 pub use engine::{AudioEngine, Event};
+pub use mix::{Style, Transition};
 pub use queue::{Queue, Section, Track};
