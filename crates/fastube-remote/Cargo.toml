@@ -21,3 +21,5 @@ futures-util = "0.3"
 fast_qr = "0.14"
 # _fastube-remote._tcp advertise on the LAN (own worker thread).
 mdns-sd = "0.21"
+# Internet transport for group listening: QUIC hole-punched P2P, MIT/Apache (n0).
+iroh = "1.7"

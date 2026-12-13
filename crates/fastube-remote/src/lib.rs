@@ -3,6 +3,8 @@
 // carry the pairing token BEFORE any frame is decoded - it is checked at the WS upgrade.
 
 use axum::Router;
+pub mod iroh_tx;
+
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
