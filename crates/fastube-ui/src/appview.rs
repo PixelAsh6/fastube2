@@ -3,7 +3,7 @@
 use crate::palette_cmd::Cmd;
 use crate::state::{Clock, Route, Toast, history_push};
 use crate::theme::{Accent, Theme, ThemeMode};
-use fastube_audio::{AudioEngine, Event as AudioEvent};
+use fastube_audio::{AudioEngine, Event as AudioEvent, SmtcButton};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, KeyBinding, Render, Window, actions, div, linear_color_stop,
@@ -12,7 +12,7 @@ use gpui::{
 use gpui_kit::component::input::InputState;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 actions!(fastube, [OpenPalette, CloseOverlay, SwitchOutputAB]);
 
@@ -32,6 +32,12 @@ pub struct AppView {
     pub audio_rx: Option<Receiver<AudioEvent>>,
     pub audio_playlist: Vec<PathBuf>,
     pub audio_idx: usize,
+    pub hotkey_rx: Option<Receiver<()>>,
+    // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
+    pub smtc_btns: Option<Receiver<SmtcButton>>,
+    pub smtc_timeline_last: Option<Instant>,
+    pub smtc_last_playing: bool,
+    pub smtc_meta_track: usize,
     pub volume: i32,
     pub muted: bool,
     pub shuffle: bool,
@@ -63,6 +69,7 @@ impl AppView {
         cx: &mut App,
         audio: Option<(AudioEngine, Receiver<AudioEvent>)>,
         playlist: Vec<PathBuf>,
+        hotkey_rx: Receiver<()>,
     ) -> Self {
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -75,6 +82,29 @@ impl AppView {
             None => (None, None),
         };
         let first_track = playlist.first().cloned();
+        // SMTC: bind the OS transport controls to this window (engine-only, --file mode).
+        let smtc_btns = if let Some(eng) = audio.as_ref() {
+            // Explicit trait call: the inherent window_handle() returns AnyWindowHandle.
+            // gpui's Window implements HasWindowHandle; the Win32 variant carries the HWND.
+            #[allow(deprecated)] // WindowHandle's raw access goes through the deprecated shim
+            let hwnd = raw_window_handle::HasWindowHandle::window_handle(window)
+                .ok()
+                .and_then(|h| raw_window_handle::HasRawWindowHandle::raw_window_handle(&h).ok())
+                .and_then(|raw| match raw {
+                    raw_window_handle::RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+                    _ => None,
+                })
+                .unwrap_or(0);
+            match eng.start_smtc(hwnd) {
+                Ok(rx) => Some(rx),
+                Err(e) => {
+                    eprintln!("smtc unavailable: {e}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let view = Self {
             history: vec![Route::Home],
             hist_pos: 0,
@@ -87,6 +117,11 @@ impl AppView {
             audio_rx,
             audio_playlist: playlist,
             audio_idx: 0,
+            hotkey_rx: Some(hotkey_rx),
+            smtc_btns,
+            smtc_timeline_last: None,
+            smtc_last_playing: false,
+            smtc_meta_track: usize::MAX,
             volume: 35,
             muted: false,
             shuffle: false,
@@ -236,6 +271,72 @@ impl AppView {
                 self.toast(format!("Output: {name}"));
             }
             Err(e) => self.toast(format!("Switch failed: {e}")),
+        }
+    }
+
+    /// OS shell transport buttons (volume flyout / media overlays).
+    fn drain_smtc_buttons(&mut self) {
+        let mut btns = Vec::new();
+        if let Some(rx) = self.smtc_btns.as_ref() {
+            while let Ok(b) = rx.try_recv() {
+                btns.push(b);
+            }
+        }
+        let mut advance = false;
+        for b in btns {
+            match b {
+                SmtcButton::Play => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.play();
+                    }
+                }
+                SmtcButton::Pause => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.pause();
+                    }
+                }
+                SmtcButton::Next => advance = true,
+                SmtcButton::Previous => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.seek_secs(0.0);
+                    }
+                }
+            }
+        }
+        if advance {
+            self.audio_advance();
+        }
+    }
+
+    /// Metadata on track change, status on change, timeline at most every 5 s.
+    fn push_smtc_state(&mut self) {
+        let Some(eng) = self.audio.as_ref() else {
+            return;
+        };
+        let (pos, dur) = (eng.position_secs(), eng.duration_secs());
+        let playing = eng.playing();
+        let track_changed = self.smtc_meta_track != self.audio_idx;
+        let title = self
+            .audio_playlist
+            .get(self.audio_idx)
+            .map(|p| track_label(p.as_path()))
+            .unwrap_or_default();
+
+        if track_changed {
+            eng.smtc_metadata(&title, "");
+            self.smtc_meta_track = self.audio_idx;
+        }
+        if playing != self.smtc_last_playing {
+            eng.smtc_playing(playing);
+            self.smtc_last_playing = playing;
+        }
+        let timeline_due = self
+            .smtc_timeline_last
+            .map(|t| t.elapsed() >= Duration::from_secs(5))
+            .unwrap_or(true);
+        if timeline_due && playing {
+            eng.smtc_timeline(pos, dur);
+            self.smtc_timeline_last = Some(Instant::now());
         }
     }
 
@@ -448,6 +549,18 @@ impl Render for AppView {
 
         if self.audio_active() {
             self.drain_audio_events();
+            self.drain_smtc_buttons();
+            self.push_smtc_state();
+        }
+        // Global Shift+Down (works while the app is unfocused too).
+        let mut hotkey_fires = 0u32;
+        if let Some(rx) = self.hotkey_rx.as_ref() {
+            while rx.try_recv().is_ok() {
+                hotkey_fires += 1;
+            }
+        }
+        for _ in 0..hotkey_fires {
+            self.switch_output_ab();
         }
         if self.clock.playing()
             || self.audio_playing()

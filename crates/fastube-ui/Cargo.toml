@@ -14,6 +14,10 @@ path = "src/main.rs"
 # Locked lineage, see crates/spike history and HANDOVER.md. Never add crates.io gpui 0.3.0.
 gpui-kit = { version = "=0.13.0", default-features = true }
 fastube-audio = { path = "../fastube-audio" }
+# Same raw-window-handle line as gpui-pre: HWND extraction for SMTC.
+raw-window-handle = "0.6"
+# Global Shift+Down quick-switch hotkey; gpui-free, own thread (M2 pinned-outputs decision).
+global-hotkey = "0.10"
 gpui-pre = { version = "=0.3.16" }
 gpui-pre-platform = { version = "=0.3.16" }
 gpui-pre-macros = { version = "=0.3.16" }

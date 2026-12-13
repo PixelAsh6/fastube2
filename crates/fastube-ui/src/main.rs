@@ -17,8 +17,48 @@ use gpui::{
 use gpui_kit::{application, init, open_window};
 use std::borrow::Cow;
 use std::path::PathBuf;
+use std::thread;
 
 const AUDIO_EXTS: [&str; 7] = ["m4a", "mp3", "flac", "wav", "opus", "ogg", "webm"];
+
+/// Global Shift+Down: registers the hotkey on its own thread; fires fire over the channel
+/// until the process exits. The manager must outlive the thread - it stays parked inside.
+fn hotkey_thread() -> std::sync::mpsc::Receiver<()> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::Builder::new()
+        .name("fastube-hotkey".into())
+        .spawn(move || {
+            use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+            use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager};
+            let manager = match GlobalHotKeyManager::new() {
+                Ok(m) => m,
+                Err(e) => {
+                    eprintln!("global hotkeys unavailable: {e}");
+                    return;
+                }
+            };
+            let hk = HotKey::new(Some(Modifiers::SHIFT), Code::ArrowDown);
+            if let Err(e) = manager.register(hk) {
+                eprintln!("register Shift+Down failed: {e}");
+                return;
+            }
+            // Manager intentionally leaks with the thread: unregistering would kill the key.
+            std::mem::forget(manager);
+            loop {
+                match GlobalHotKeyEvent::receiver().recv() {
+                    Ok(ev) if ev.state == global_hotkey::HotKeyState::Pressed => {
+                        if tx.send(()).is_err() {
+                            return;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => return,
+                }
+            }
+        })
+        .expect("spawn hotkey thread");
+    rx
+}
 
 /// `--file <path>`: a file, or a folder whose audio files play in order (M2 golden path).
 fn audio_playlist_from_args() -> Vec<PathBuf> {
@@ -84,8 +124,9 @@ fn main() {
                 }
             }
         };
+        let hotkey_rx = hotkey_thread();
         open_window(opts, cx, |window, cx| {
-            cx.new(|cx| AppView::new(window, cx, audio, playlist))
+            cx.new(|cx| AppView::new(window, cx, audio, playlist, hotkey_rx))
         })
         .detach_and_log_err(cx);
     });

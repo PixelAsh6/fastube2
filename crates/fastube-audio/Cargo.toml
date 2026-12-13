@@ -13,3 +13,11 @@ symphonia = { version = "0.6.1", features = ["aac", "isomp4"] }
 symphonia-adapter-libopus = "0.3.0"
 ringbuf = "0.6.0"
 rubato = "5.1.1"
+# SMTC: pinned to the vendored line (0.62.2) rather than the newest release; the SMTC API is
+# stable across it and the vendored source was verified directly.
+windows = { version = "0.62.2", features = [
+    "Media",
+    "Foundation",
+    "Win32_Foundation",
+    "Win32_System_WinRT",
+] }

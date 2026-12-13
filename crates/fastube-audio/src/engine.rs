@@ -13,7 +13,8 @@
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -25,6 +26,7 @@ use crate::device as dev;
 use crate::mix::{SmartFadeState, Style, Transition, blend_frame};
 use crate::ring::Feed;
 use crate::smart::{SILENCE_GATE, TailBuffer};
+use crate::smtc::{SmtcButton, SmtcHandle};
 
 pub enum Event {
     /// The active source drained and the buffered audio was consumed.
@@ -84,6 +86,7 @@ pub struct AudioEngine {
     stream: Mutex<Option<cpal::Stream>>,
     duration_secs: Mutex<f64>,
     pub transition: Mutex<Transition>,
+    smtc: Mutex<Option<SmtcHandle>>,
 }
 
 impl AudioEngine {
@@ -122,8 +125,40 @@ impl AudioEngine {
             stream: Mutex::new(Some(stream)),
             duration_secs: Mutex::new(0.0),
             transition: Mutex::new(Transition::default()),
+            smtc: Mutex::new(None),
         };
         Ok((engine, events_rx))
+    }
+
+    /// Binds Windows SMTC to the window. Returns the OS transport-button receiver.
+    pub fn start_smtc(&self, hwnd: isize) -> Result<Receiver<SmtcButton>, String> {
+        let (handle, rx) = crate::smtc::start(hwnd)?;
+        *self.smtc.lock().expect("smtc mutex") = Some(handle);
+        Ok(rx)
+    }
+
+    pub fn smtc_metadata(&self, title: &str, artist: &str) {
+        if let Ok(g) = self.smtc.lock()
+            && let Some(h) = g.as_ref()
+        {
+            h.metadata(title, artist);
+        }
+    }
+
+    pub fn smtc_timeline(&self, position_secs: f64, duration_secs: f64) {
+        if let Ok(g) = self.smtc.lock()
+            && let Some(h) = g.as_ref()
+        {
+            h.timeline(position_secs, duration_secs);
+        }
+    }
+
+    pub fn smtc_playing(&self, on: bool) {
+        if let Ok(g) = self.smtc.lock()
+            && let Some(h) = g.as_ref()
+        {
+            h.playing(on);
+        }
     }
 
     /// Replaces the current track. Crossfades when the engine is already playing, the

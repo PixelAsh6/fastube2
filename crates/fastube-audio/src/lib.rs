@@ -11,7 +11,9 @@ pub mod mix;
 pub mod queue;
 pub mod ring;
 pub mod smart;
+pub mod smtc;
 
 pub use engine::{AudioEngine, Event};
 pub use mix::{Style, Transition};
 pub use queue::{Queue, Section, Track};
+pub use smtc::{SmtcButton, SmtcHandle};
