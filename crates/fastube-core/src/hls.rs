@@ -95,15 +95,14 @@ fn strip_ts_to_adts(seg: &[u8]) -> Vec<u8> {
     while i + 1 < seg.len() {
         let b0 = seg[i];
         let b1 = seg[i + 1];
-        if b0 == 0xFF && (b1 & 0xE6) == 0xE0 && (b1 & 0x18) == 0x00 {
-            // 0xFFF sync + MPEG-4 (bit5=0) + layer 00 (bits 4-3 = 00): ADTS AAC candidate.
-            // Validate: sampling frequency index != 0xF, channel config != 0.
-            if i + 4 <= seg.len() {
-                let b2 = seg[i + 2];
-                if (b2 >> 6) != 0x0F && ((b2 >> 2) & 0x07) != 0 {
-                    start = Some(i);
-                    break;
-                }
+        // ADTS: 0xFFF sync, then (0xF1/0xF9 style second byte). The mask keeps the last
+        // sync bit + a zero ID/layer nibble: accepted seconds are 0xF0..0xF7 family heads.
+        if b0 == 0xFF && (b1 & 0xF6) == 0xF0 && i + 4 <= seg.len() {
+            let b2 = seg[i + 2];
+            // sampling frequency index != 0xF (reserved) and channel config != 0.
+            if (b2 >> 6) != 0x0F && ((b2 >> 2) & 0x07) != 0 {
+                start = Some(i);
+                break;
             }
         }
         i += 1;
