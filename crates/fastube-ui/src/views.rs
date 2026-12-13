@@ -615,9 +615,15 @@ impl AppView {
                             .gap(px(12.))
                             .child({
                                 let art = self
-                                    .audio_playlist
-                                    .get(self.audio_idx)
-                                    .and_then(|p| self.art.get(p));
+                                    .current_stream
+                                    .as_ref()
+                                    .and_then(|s| s.covers.first().cloned())
+                                    .and_then(|url| self.art.get_by_key(&url))
+                                    .or_else(|| {
+                                        self.audio_playlist
+                                            .get(self.audio_idx)
+                                            .and_then(|p| self.art.get(p))
+                                    });
                                 match art {
                                     Some(img) => gpui::img(crate::art::source(img))
                                         .size(px(54.))

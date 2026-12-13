@@ -133,9 +133,33 @@ fn main() {
                 }
             }
         };
+        let resolver = if audio.is_some() {
+            match fastube_core::Resolver::start() {
+                Ok(r) => Some(std::sync::Arc::new(r)),
+                Err(e) => {
+                    eprintln!("resolver unavailable: {e}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let (resolve_tx, resolve_rx) = std::sync::mpsc::channel();
+        let (cover_tx, cover_rx) = std::sync::mpsc::channel();
         let hotkey_rx = hotkey_thread();
         open_window(opts, cx, |window, cx| {
-            cx.new(|cx| AppView::new(window, cx, audio, playlist, hotkey_rx))
+            cx.new(|cx| {
+                AppView::new(
+                    window,
+                    cx,
+                    audio,
+                    playlist,
+                    hotkey_rx,
+                    resolver,
+                    (resolve_tx, resolve_rx),
+                    (cover_tx, cover_rx),
+                )
+            })
         })
         .detach_and_log_err(cx);
     });

@@ -1762,6 +1762,7 @@ name = "fastube-ui"
 version = "0.1.0"
 dependencies = [
  "fastube-audio",
+ "fastube-core",
  "global-hotkey",
  "gpui-kit",
  "gpui-pre",

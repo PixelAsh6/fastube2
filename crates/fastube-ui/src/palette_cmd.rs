@@ -9,12 +9,13 @@ use gpui::{
     Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative, rgb, rgba,
 };
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Cmd {
     Nav(Route),
     ThemeToggle,
     AccentCycle,
     Devices,
+    PlayUrl(String),
 }
 
 struct Entry {
@@ -71,6 +72,8 @@ impl AppView {
     ) -> impl IntoElement {
         let t = self.theme();
         let query = self.pal_input.read(cx).value().to_lowercase();
+        // Paste a YouTube URL: play becomes the top action (user decision, M3).
+        let url_id = fastube_core::video_id_from_url(&query);
         let all = entries();
         let shown: Vec<(usize, &Entry)> = all
             .iter()
@@ -117,12 +120,38 @@ impl AppView {
                                     .flex_1(),
                             ),
                     )
+                    .when_some(url_id, |box_el, id| {
+                        let id_label = id.clone();
+                        box_el.child(
+                            div()
+                                .id("pal-url")
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap(px(11.))
+                                .px(px(14.))
+                                .py(px(10.))
+                                .mx(px(6.))
+                                .rounded(px(8.))
+                                .text_size(px(13.))
+                                .text_color(t.fg())
+                                .bg(rgba(0xFFFFFF14))
+                                .hover(move |s| s.bg(t.hover()))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.run_cmd(Cmd::PlayUrl(id.clone()));
+                                    cx.notify();
+                                }))
+                                .child(svg_icon("play", 16., t.accent_a()))
+                                .child(format!("Play from YouTube: {id_label}")),
+                        )
+                    })
                     .child(
                         div().py(px(6.)).children(
                             shown
                                 .iter()
                                 .map(|(i, e)| {
-                                    let (label, icn, cmd) = (e.label, e.icon, e.cmd);
+                                    let (label, icn) = (e.label, e.icon);
+                                    let cmd = e.cmd.clone();
                                     div()
                                         .id(ElementId::NamedInteger("pal".into(), *i as u64))
                                         .cursor_pointer()
@@ -137,7 +166,7 @@ impl AppView {
                                         .text_color(t.fg2())
                                         .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
                                         .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.run_cmd(cmd);
+                                            this.run_cmd(cmd.clone());
                                             cx.notify();
                                         }))
                                         .child(svg_icon(icn, 16., t.fg3()))

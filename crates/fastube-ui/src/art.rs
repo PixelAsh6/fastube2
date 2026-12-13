@@ -1,15 +1,15 @@
-// Embedded cover art: extract from local files (m4a covr atom) and decode to GPUI
-// RenderImages, cached per path (negatives cached too - files without art stay cheap).
+// Cover art: embedded (m4a covr) for local files, URL-keyed for streamed tracks. Decoded
+// once to a GPUI RenderImage and cached (negatives cached too - artless files stay cheap).
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use gpui::{ImageSource, RenderImage};
 
 #[derive(Default)]
 pub struct ArtCache {
-    map: Mutex<HashMap<PathBuf, Option<Arc<RenderImage>>>>,
+    map: Mutex<HashMap<String, Option<Arc<RenderImage>>>>,
 }
 
 impl ArtCache {
@@ -17,26 +17,45 @@ impl ArtCache {
         Self::default()
     }
 
-    /// Returns art for a track file, extracting + decoding on first ask. Files with no
-    /// embedded cover cache a None (re-checked only if asked with `force`).
+    /// Embedded cover for a track file, extracted + decoded on first ask.
     pub fn get(&self, path: &Path) -> Option<Arc<RenderImage>> {
-        self.get_inner(path, false)
-    }
-
-    fn get_inner(&self, path: &Path, force: bool) -> Option<Arc<RenderImage>> {
-        let mut map = self.map.lock().expect("art cache mutex");
-        if !force && let Some(hit) = map.get(path) {
+        let key = path.to_string_lossy().into_owned();
+        if let Some(hit) = self.map.lock().expect("art cache mutex").get(&key) {
             return hit.clone();
         }
-        let decoded = decode_file(path).map(Arc::new);
-        map.insert(path.to_path_buf(), decoded.clone());
+        let decoded = fastube_audio::extract_cover(path)
+            .and_then(|b| decode_bytes(&b))
+            .map(Arc::new);
+        self.map
+            .lock()
+            .expect("art cache mutex")
+            .insert(key, decoded.clone());
         decoded
+    }
+
+    /// Art from a remote URL: bytes are fetched by the caller (off the UI thread) and
+    /// passed in; we decode + cache by URL.
+    pub fn store_url_bytes(&self, url: &str, bytes: &[u8]) -> Option<Arc<RenderImage>> {
+        let decoded = decode_bytes(bytes).map(Arc::new);
+        self.map
+            .lock()
+            .expect("art cache mutex")
+            .insert(url.to_string(), decoded.clone());
+        decoded
+    }
+
+    pub fn get_by_key(&self, key: &str) -> Option<Arc<RenderImage>> {
+        self.map
+            .lock()
+            .expect("art cache mutex")
+            .get(key)
+            .cloned()
+            .flatten()
     }
 }
 
-fn decode_file(path: &Path) -> Option<RenderImage> {
-    let bytes = fastube_audio::extract_cover(path)?;
-    let img = image::load_from_memory(&bytes).ok()?;
+fn decode_bytes(bytes: &[u8]) -> Option<RenderImage> {
+    let img = image::load_from_memory(bytes).ok()?;
     let frame = image::Frame::new(img.to_rgba8());
     Some(RenderImage::new(vec![frame]))
 }

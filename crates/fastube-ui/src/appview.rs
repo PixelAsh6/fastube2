@@ -10,8 +10,8 @@ use gpui::{
     linear_color_stop, linear_gradient,
 };
 use gpui_kit::component::input::InputState;
-use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 actions!(fastube, [OpenPalette, CloseOverlay, SwitchOutputAB]);
@@ -40,6 +40,13 @@ pub struct AppView {
     pub audio_rx: Option<Receiver<AudioEvent>>,
     pub audio_playlist: Vec<PathBuf>,
     pub audio_idx: usize,
+    // M3 YouTube resolver: thread-side resolve jobs, results + covers back via channels
+    pub resolver: Option<std::sync::Arc<fastube_core::Resolver>>,
+    pub resolve_tx: Option<Sender<Result<fastube_core::StreamInfo, String>>>,
+    pub resolve_rx: Option<Receiver<Result<fastube_core::StreamInfo, String>>>,
+    pub cover_tx: Option<Sender<(String, Vec<u8>)>>,
+    pub cover_rx: Option<Receiver<(String, Vec<u8>)>>,
+    pub current_stream: Option<fastube_core::StreamInfo>,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -91,6 +98,12 @@ impl AppView {
         audio: Option<(AudioEngine, Receiver<AudioEvent>)>,
         playlist: Vec<PathBuf>,
         hotkey_rx: Receiver<()>,
+        resolver: Option<std::sync::Arc<fastube_core::Resolver>>,
+        (resolve_tx, resolve_rx): (
+            Sender<Result<fastube_core::StreamInfo, String>>,
+            Receiver<Result<fastube_core::StreamInfo, String>>,
+        ),
+        (cover_tx, cover_rx): (Sender<(String, Vec<u8>)>, Receiver<(String, Vec<u8>)>),
     ) -> Self {
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -140,6 +153,12 @@ impl AppView {
             audio_rx,
             audio_playlist: playlist,
             audio_idx: 0,
+            resolver,
+            resolve_tx: Some(resolve_tx),
+            resolve_rx: Some(resolve_rx),
+            cover_tx: Some(cover_tx),
+            cover_rx: Some(cover_rx),
+            current_stream: None,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
             smtc_timeline_last: None,
@@ -227,9 +246,12 @@ impl AppView {
         }
     }
 
-    /// Current track label from the local playlist file name ("Artist - Title.ext" is the
-    /// yt-dlp download convention; anything else shows the bare file stem).
+    /// Current track label: streamed track metadata wins, else the local file name
+    /// ("Artist - Title.ext" is the yt-dlp download convention).
     pub fn now_playing_label(&self) -> (String, String) {
+        if let Some(s) = self.current_stream.as_ref() {
+            return (s.title.clone(), s.artist.clone());
+        }
         match self.audio_playlist.get(self.audio_idx) {
             Some(path) => {
                 let stem = path
@@ -293,6 +315,72 @@ impl AppView {
     /// real catalog entries in M4).
     pub fn play_local_slot(&mut self, slot: usize) {
         self.open_slot(slot, OpenStyle::Fading);
+    }
+
+    /// Palette URL hook: resolve in the background, play when the local file is ready.
+    pub fn play_url(&mut self, id: String) {
+        let Some(resolver) = self.resolver.clone() else {
+            self.toast("Resolver unavailable (launch with --file to enable audio)");
+            return;
+        };
+        let (Some(resolve_tx), Some(cover_tx)) = (self.resolve_tx.clone(), self.cover_tx.clone())
+        else {
+            return;
+        };
+        self.toast(format!("Resolving {id}..."));
+        std::thread::Builder::new()
+            .name("fastube-resolve".into())
+            .spawn(move || match resolver.resolve(&id) {
+                Ok(info) => {
+                    if let Some(url) = info.covers.first()
+                        && let Some(bytes) = fastube_core::images::fetch_cover(url)
+                    {
+                        cover_tx.send((url.clone(), bytes)).ok();
+                    }
+                    resolve_tx.send(Ok(info)).ok();
+                }
+                Err(e) => {
+                    resolve_tx.send(Err(e)).ok();
+                }
+            })
+            .ok();
+    }
+
+    /// Streams resolved results + fetched covers into the UI state (render-time drain).
+    fn drain_resolve_events(&mut self) {
+        let mut resolved = Vec::new();
+        if let Some(rx) = self.resolve_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                resolved.push(ev);
+            }
+        }
+        for ev in resolved {
+            match ev {
+                Ok(info) => {
+                    let msg = if let Some(eng) = self.audio.as_ref() {
+                        match eng.open_file(Path::new(&info.stream_url)) {
+                            Ok(()) => format!("Playing {} - {}", info.artist, info.title),
+                            Err(e) => format!("Play failed: {e}"),
+                        }
+                    } else {
+                        "Audio engine unavailable".to_string()
+                    };
+                    self.current_stream = Some(info);
+                    self.cycle_accent_for_track();
+                    self.toast(msg);
+                }
+                Err(e) => self.toast(format!("Resolve failed: {e}")),
+            }
+        }
+        let mut covers = Vec::new();
+        if let Some(rx) = self.cover_rx.as_ref() {
+            while let Ok(c) = rx.try_recv() {
+                covers.push(c);
+            }
+        }
+        for (url, bytes) in covers {
+            self.art.store_url_bytes(&url, &bytes);
+        }
     }
 
     /// Manual next: wraps, keeps the user's transition config (may crossfade).
@@ -568,6 +656,10 @@ impl AppView {
                 self.palette_open = false;
                 self.devices_open = !self.devices_open;
             }
+            Cmd::PlayUrl(id) => {
+                self.palette_open = false;
+                self.play_url(id);
+            }
         }
     }
 }
@@ -667,6 +759,7 @@ impl Render for AppView {
 
         if self.audio_active() {
             self.drain_audio_events();
+            self.drain_resolve_events();
             self.drain_smtc_buttons();
             self.push_smtc_state();
         }
