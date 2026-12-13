@@ -157,8 +157,8 @@ fn parse_result(raw: &str, challenges: &Challenges) -> Result<Solved, String> {
     }
     let take = |challenge: &String| answers.get(challenge).cloned().unwrap_or_default();
     Ok(Solved {
-        sig: challenges.sig.iter().map(|c| take(c)).collect(),
-        n: challenges.n.iter().map(|c| take(c)).collect(),
+        sig: challenges.sig.iter().map(&take).collect(),
+        n: challenges.n.iter().map(&take).collect(),
     })
 }
 

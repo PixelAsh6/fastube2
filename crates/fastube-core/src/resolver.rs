@@ -19,12 +19,6 @@ pub struct Resolver {
     cache: std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, StreamInfo)>>,
 }
 
-#[derive(Debug, Clone)]
-enum Playback {
-    /// ADTS file we assembled from HLS segments.
-    LocalAac { path: PathBuf, duration_secs: f64 },
-}
-
 impl Resolver {
     pub fn start() -> Result<Self, String> {
         Ok(Self {
@@ -37,10 +31,10 @@ impl Resolver {
     /// Blocking; run on a worker thread. Returns a StreamInfo whose stream_url points at a
     /// local .aac file (the UI's audio engine plays it like any file).
     pub fn resolve(&self, video_id: &str) -> Result<StreamInfo, String> {
-        if let Some((at, info)) = self.cache.lock().expect("resolver cache").get(video_id) {
-            if at.elapsed().as_secs() < CACHE_TTL_SECS {
-                return Ok(info.clone());
-            }
+        if let Some((at, info)) = self.cache.lock().expect("resolver cache").get(video_id)
+            && at.elapsed().as_secs() < CACHE_TTL_SECS
+        {
+            return Ok(info.clone());
         }
 
         let result = self.resolve_uncached(video_id);

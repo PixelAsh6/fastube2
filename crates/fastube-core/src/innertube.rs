@@ -82,14 +82,6 @@ pub fn next_queue(video_id: &str) -> Result<serde_json::Value, String> {
 
 // ---------- response traversal (JSON shapes are noisy; helpers keep it contained) ----------
 
-fn text_at(value: &serde_json::Value, path: &[&str]) -> Option<String> {
-    let mut cur = value;
-    for step in path {
-        cur = cur.get(step)?;
-    }
-    cur.as_str().map(|s| s.to_string())
-}
-
 fn runs_text(node: &serde_json::Value) -> Option<String> {
     node.get("runs")
         .and_then(|r| r.as_array())
@@ -131,15 +123,10 @@ fn parse_duration_secs(node: &serde_json::Value) -> Option<f64> {
     {
         return Some(parse_clock(text));
     }
-    // overlay duration "4:02"
-    node.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint")
-        .and_then(|_| None)
-        .or_else(|| {
-            node.to_string()
-                .contains("\"durationText\"")
-                .then(|| extract_clock_anywhere(&node.to_string()))
-                .flatten()
-        })
+    let raw = node.to_string();
+    raw.contains("\"durationText\"")
+        .then(|| extract_clock_anywhere(&raw))
+        .flatten()
 }
 
 fn parse_clock(text: &str) -> f64 {

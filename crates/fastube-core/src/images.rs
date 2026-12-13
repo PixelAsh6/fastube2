@@ -40,10 +40,10 @@ fn expand(url: &str) -> String {
 /// Fetches (with disk cache) and returns image bytes; None = no art available.
 pub fn fetch_cover(url: &str) -> Option<Vec<u8>> {
     let path = cache_path(url);
-    if let Ok(bytes) = std::fs::read(&path) {
-        if !bytes.is_empty() {
-            return Some(bytes);
-        }
+    if let Ok(bytes) = std::fs::read(&path)
+        && !bytes.is_empty()
+    {
+        return Some(bytes);
     }
     let bytes = http::get_bytes(url)?;
     // i.ytimg.com 404s render as a tiny placeholder image; those are < 1 KB.
