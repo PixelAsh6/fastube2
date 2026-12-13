@@ -1,0 +1,15 @@
+[package]
+name = "fastube-spike"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "M0 GPUI spike: window, custom title bar, gradient, virtualized list, animation. Deleted or grown into fastube-ui after the go/no-go gate."
+
+[dependencies]
+# One lineage, locked: gpui-kit 0.13 (components + assets) over gpui-pre 0.3.16
+# (zed@344bcda snapshot; the framework items themselves). Never mix with crates.io gpui 0.3.0.
+gpui-kit = { version = "=0.13.0", default-features = true }
+gpui-pre = { version = "=0.3.16" }
+gpui-pre-platform = { version = "=0.3.16" }
+gpui-pre-macros = { version = "=0.3.16" }

@@ -1,0 +1,1166 @@
+<title>FasTUBE wireframe</title>
+<meta name="claude:search" content="Clickable wireframe of FasTUBE, a Windows music player for YouTube Music built with GPUI. It shows the dark and light shell with the sidebar, top bar, player bar, home, playlist, lyrics and queue panels, fullscreen 2 and 3 column modes, the devices popup with party invites, settings, the Spotify transfer flow and the command palette. Accents switch between album-art palettes with a control in the top bar.">
+<style>
+/* FasTUBE wireframe. Layout: desktop app frame, sidebar column full height over the player
+   bar, content column with top bar, overlays for panels, modals and fullscreen.
+   Tokens: art-driven accent pair drives all gradients; dark first, explicit light. */
+:root{
+  --bg:#0C0A0E; --surface:#16131A; --raised:#211C26; --hover:#2C2632;
+  --line:rgba(255,255,255,.08); --fg:#F4F1F6; --fg2:#B9B2BF; --fg3:#8A8390;
+  --brand1:#A24DFF; --brand2:#3B0F6B; --err:#FF5C5C; --ok:#3DD68C;
+  --home-end:#0B0A0C; --panel:rgba(22,19,26,.62); --shadow:rgba(0,0,0,.5);
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){
+  --bg:#FAF8FC; --surface:#FFFFFF; --raised:#F1EEF6; --hover:#E9E4F0;
+  --line:rgba(20,10,30,.10); --fg:#17131C; --fg2:#4A4452; --fg3:#7A7482;
+  --home-end:#ECE7F3; --panel:rgba(255,255,255,.72); --shadow:rgba(30,15,50,.18);
+  color-scheme:light;
+}}
+:root[data-theme="light"]{
+  --bg:#FAF8FC; --surface:#FFFFFF; --raised:#F1EEF6; --hover:#E9E4F0;
+  --line:rgba(20,10,30,.10); --fg:#17131C; --fg2:#4A4452; --fg3:#7A7482;
+  --home-end:#ECE7F3; --panel:rgba(255,255,255,.72); --shadow:rgba(30,15,50,.18);
+  color-scheme:light;
+}
+/* art palettes: accent a (light) and b (dark), sampled from the playing cover */
+[data-accent="teal"]{ --acc-a:#45D8C8; --acc-b:#17455E; --barbg:#0E2C3D; }
+[data-accent="red"]{  --acc-a:#FF7A4D; --acc-b:#5E1A16; --barbg:#311010; }
+[data-accent="purple"]{ --acc-a:#A24DFF; --acc-b:#3B0F6B; --barbg:#1E0A33; }
+[data-accent="gold"]{ --acc-a:#E8B84B; --acc-b:#4A3410; --barbg:#2A1E0A; }
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+input,select{font:inherit;color:inherit}
+svg.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;
+  stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden]{display:none!important}
+::selection{background:color-mix(in srgb,var(--acc-a) 35%,transparent)}
+:focus-visible{outline:2px solid var(--acc-a);outline-offset:2px;border-radius:6px}
+
+.app{height:100%;display:grid;grid-template-columns:236px 1fr;
+  grid-template-rows:minmax(0,1fr) auto;background:var(--bg)}
+.app.reduce *{transition:none!important;animation:none!important}
+
+/* ---------- sidebar: one gradient from the logo header row to the player bar ---------- */
+.sidebar{grid-row:1;grid-column:1;display:flex;flex-direction:column;min-height:0;
+  background:linear-gradient(180deg,var(--acc-a) 0%,color-mix(in srgb,var(--acc-b) 88%,black) 100%);
+  color:#fff;transition:margin-left .22s ease-out}
+.sb-head{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px}
+.sb-head .wordmark{font-family:Figtree,"Segoe UI Variable Display","Segoe UI",sans-serif;
+  font-weight:700;font-size:17px;letter-spacing:.2px}
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;
+  border-radius:999px;color:inherit;transition:background .1s}
+.iconbtn:hover{background:rgba(255,255,255,.12)}
+nav.sb-nav{display:flex;flex-direction:column;padding:6px 8px;gap:2px}
+.nav-item{display:flex;align-items:center;gap:12px;padding:9px 12px;border-radius:8px;
+  color:rgba(255,255,255,.88);text-align:left;transition:background .1s}
+.nav-item:hover{background:rgba(255,255,255,.10)}
+.nav-item.active{background:rgba(255,255,255,.16);color:#fff;font-weight:600}
+.sb-divider{height:1px;background:rgba(255,255,255,.22);margin:12px 16px 10px}
+.sb-label{padding:0 20px 6px;font-size:11px;letter-spacing:.8px;color:rgba(255,255,255,.66)}
+.sb-list{overflow-y:auto;padding:0 8px 12px;flex:1;min-height:0}
+.pl-item{display:flex;align-items:center;gap:10px;padding:6px 10px;border-radius:8px;
+  width:100%;text-align:left;transition:background .1s}
+.pl-item:hover{background:rgba(255,255,255,.10)}
+.pl-thumb{width:36px;height:36px;border-radius:6px;flex:none}
+.pl-item b{display:block;font-size:13px;font-weight:600;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis}
+.pl-item small{color:rgba(255,255,255,.62);font-size:11px}
+
+/* ---------- main column ---------- */
+.main{grid-row:1;grid-column:2;display:flex;flex-direction:column;min-width:0;min-height:0;position:relative;
+  background:linear-gradient(180deg,var(--acc-a) -96px,var(--home-end) 440px)}
+.topbar{height:56px;flex:none;display:flex;align-items:center;gap:4px;padding:0 0 0 8px;
+  background:none}
+.tbtn{width:34px;height:34px;border-radius:999px;display:inline-flex;align-items:center;
+  justify-content:center;color:var(--fg2)}
+.tbtn:hover{background:var(--hover);color:var(--fg)}
+.tbtn[disabled]{opacity:.35;pointer-events:none}
+.searchpill{flex:1;max-width:560px;display:flex;align-items:center;gap:10px;height:38px;
+  padding:0 14px;border-radius:999px;background:var(--surface);border:1px solid var(--line);
+  margin:0 10px;color:var(--fg3)}
+.searchpill input{flex:1;min-width:0;border:0;background:none;color:var(--fg);outline:none}
+.top-right{margin-left:auto;margin-right:0;display:flex;align-items:center;gap:6px;
+  align-self:flex-start;height:34px}
+.pfp{width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;
+  justify-content:center;background:linear-gradient(135deg,var(--brand1),var(--brand2));color:#fff}
+.pfp .ic{width:13px;height:13px}
+.caption{display:flex;align-items:center;gap:2px;margin-left:8px;height:34px;padding:0 4px 0 8px;
+  background:var(--raised);border:1px solid var(--line);border-top:0;border-right:0;
+  border-radius:0 0 0 16px}
+.cap-div{width:1px;height:18px;background:var(--line);margin:0 4px}
+.cap{width:30px;height:26px;display:inline-flex;align-items:center;justify-content:center;
+  border-radius:999px;color:var(--fg2)}
+.cap .ic{width:13px;height:13px}
+.cap:hover{background:var(--hover);color:var(--fg)}
+.cap.close:hover{background:#E81123;color:#fff}
+
+.content{flex:1;min-height:0;overflow-y:auto;position:relative;background:none}
+.screen{padding:20px 24px 28px;display:none}
+.screen.on{display:block}
+
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+.chip{padding:6px 14px;border-radius:999px;background:var(--surface);border:1px solid var(--line);
+  font-size:12.5px;color:var(--fg2)}
+.chip:hover,.chip.on{background:var(--hover);color:var(--fg)}
+h2.sec{font-family:Figtree,"Segoe UI Variable Display",sans-serif;font-size:20px;font-weight:700;
+  margin:26px 0 12px}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between}
+.mixgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 18px}
+.mixrow{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:8px;width:100%;
+  text-align:left}
+.mixrow:hover{background:var(--hover)}
+.mixrow .t{width:38px;height:38px;border-radius:6px;flex:none}
+.mixrow b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mixrow small{color:var(--fg3);font-size:11.5px}
+.cardrow{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.card{flex:0 0 164px;scroll-snap-align:start;text-align:left}
+.card .cov{width:164px;height:164px;border-radius:10px;box-shadow:0 6px 18px var(--shadow)}
+.card b{display:block;margin-top:8px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card small{color:var(--fg3);font-size:11.5px}
+
+/* playlist page */
+.pl-hero{display:flex;gap:22px;align-items:flex-end;padding:8px 0 18px}
+.pl-cover{width:180px;height:180px;border-radius:10px;box-shadow:0 10px 30px var(--shadow);flex:none}
+.pl-hero .type{font-size:11px;letter-spacing:.8px;color:var(--fg2)}
+.pl-hero h1{font-family:Figtree,"Segoe UI Variable Display",sans-serif;font-size:32px;line-height:1.1;
+  margin:4px 0 8px;font-weight:800}
+.pl-hero .meta{color:var(--fg2);font-size:12.5px}
+.pl-actions{display:flex;align-items:center;gap:10px;margin:2px 0 14px}
+.playbig{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 22px;border-radius:999px;
+  background:var(--acc-a);color:#101014;font-weight:700}
+.playbig:hover{filter:brightness(1.08)}
+.pill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;
+  background:var(--surface);border:1px solid var(--line);color:var(--fg2);font-size:12.5px}
+.pill:hover{background:var(--hover);color:var(--fg)}
+.pl-tools{margin-left:auto;display:flex;gap:8px}
+.scroll-x{overflow-x:auto}
+table.tracks{width:100%;border-collapse:collapse;min-width:640px}
+table.tracks th{font-size:11px;letter-spacing:.6px;color:var(--fg3);text-align:left;font-weight:500;
+  padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+table.tracks td{padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;max-width:220px}
+table.tracks tr.r:hover td{background:var(--hover)}
+table.tracks .num{color:var(--fg3);width:30px}
+table.tracks .tt{display:flex;align-items:center;gap:10px;min-width:0}
+table.tracks .t{width:36px;height:36px;border-radius:6px;flex:none}
+table.tracks b{display:block;font-size:13px;font-weight:600}
+table.tracks small{color:var(--fg3);font-size:11.5px}
+table.tracks .dur{color:var(--fg2);font-variant-numeric:tabular-nums;text-align:right}
+.badge-e{display:inline-block;font-size:9px;border:1px solid var(--fg3);color:var(--fg3);
+  border-radius:3px;padding:0 3px;margin-left:6px;vertical-align:2px}
+
+/* ---------- player bar ---------- */
+.pbar{grid-row:2;grid-column:1 / -1;position:relative;background:var(--barbg);color:#fff;
+  display:grid;grid-template-columns:minmax(180px,1fr) auto minmax(180px,1fr);
+  align-items:center;gap:12px;padding:10px 14px 10px 16px;min-height:78px}
+.progress{position:absolute;left:0;top:0;right:0;height:3px;background:rgba(255,255,255,.18);
+  cursor:pointer}
+.progress .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--acc-a)}
+.pb-left{display:flex;align-items:center;gap:12px;min-width:0}
+.pb-cov{width:54px;height:54px;border-radius:8px;flex:none}
+.pb-meta{min-width:0}
+.pb-meta b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb-meta small{color:rgba(255,255,255,.62);font-size:12px;white-space:nowrap;display:block;
+  overflow:hidden;text-overflow:ellipsis}
+.pb-actions{display:flex;gap:4px;margin-top:5px}
+.pb-center{display:flex;align-items:center;gap:10px}
+.pbtn{width:36px;height:36px;border-radius:999px;display:inline-flex;align-items:center;
+  justify-content:center;color:rgba(255,255,255,.85)}
+.pbtn:hover{background:rgba(255,255,255,.14);color:#fff}
+.pbtn.big{width:44px;height:44px;background:#fff;color:#111}
+.pbtn.big:hover{transform:scale(1.04)}
+.pbtn.lit{color:var(--acc-a)}
+.pb-right{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.time{font-variant-numeric:tabular-nums;font-size:12px;color:rgba(255,255,255,.75);white-space:nowrap}
+.vol{display:flex;align-items:center;gap:8px}
+input[type=range].slider{-webkit-appearance:none;appearance:none;width:110px;height:4px;border-radius:2px;
+  background:rgba(255,255,255,.25);outline-offset:4px}
+input[type=range].slider::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;
+  border-radius:999px;background:#fff}
+.volpct{width:34px;text-align:right;background:none;border:0;border-bottom:1px solid rgba(255,255,255,.35);
+  color:#fff;font-size:12px;font-variant-numeric:tabular-nums;padding:1px 2px}
+
+/* ---------- right panel (one at a time) ---------- */
+.rpanel{position:absolute;top:0;right:0;bottom:0;width:min(360px,80%);z-index:30;
+  background:var(--panel);border-left:1px solid var(--line);backdrop-filter:blur(2px);
+  display:flex;flex-direction:column;transform:translateX(24px);opacity:0;pointer-events:none;
+  transition:transform .22s ease-out,opacity .22s ease-out}
+.rpanel.on{transform:none;opacity:1;pointer-events:auto}
+.rp-head{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px}
+.rp-head b{font-family:Figtree,sans-serif;font-size:16px}
+.rp-body{flex:1;overflow-y:auto;padding:0 18px 20px}
+.qsec{font-size:11px;letter-spacing:.8px;color:var(--fg3);margin:14px 0 6px}
+.qrow{display:flex;align-items:center;gap:10px;padding:6px;border-radius:8px;width:100%;text-align:left}
+.qrow:hover{background:var(--hover)}
+.qrow .t{width:36px;height:36px;border-radius:6px;flex:none}
+.qrow b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qrow small{color:var(--fg3);font-size:11.5px}
+.qrow .grip{color:var(--fg3)}
+/* lyrics */
+.lyr{display:flex;flex-direction:column;gap:18px;padding-top:10px}
+.line{font-family:Figtree,"Segoe UI Variable Display",sans-serif;font-weight:600;line-height:1.3;
+  font-size:17px;color:var(--fg3);cursor:pointer;transition:color .2s}
+.line:hover{color:var(--fg2)}
+.line.cur{color:var(--fg);font-size:19px}
+.line .w{position:relative;display:inline-block;margin-right:.28em}
+.line .w .fillw{position:absolute;inset:0;color:var(--acc-a);overflow:hidden;white-space:nowrap}
+
+/* ---------- fullscreen ---------- */
+.fs{position:fixed;inset:0;z-index:60;display:none;background:var(--bg)}
+.fs.on{display:block}
+.fs-cols{display:flex;height:100%;gap:0}
+.fs-col{min-width:0;display:flex;flex-direction:column;transition:flex-basis .32s cubic-bezier(.77,0,.175,1)}
+.fs-col.art{flex:0 0 50%;background:linear-gradient(180deg,var(--acc-a) -120px,var(--home-end) 60%)}
+.fs-col.lyr{flex:0 0 50%;border-left:1px solid var(--line);padding:6vh 5vw 12vh;overflow-y:auto}
+.fs.hasq .fs-col.art{flex-basis:33.4%}
+.fs.hasq .fs-col.lyr{flex-basis:33.3%}
+.fs-col.queue{flex:0 0 0%;overflow:hidden;border-left:0;opacity:0}
+.fs.hasq .fs-col.queue{flex-basis:33.3%;opacity:1;border-left:1px solid var(--line);transition:opacity .32s .1s}
+.fs-art{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:22px;padding:6vh 4vw;overflow-y:auto}
+.fs-cov{width:min(38vh,340px);height:min(38vh,340px);border-radius:14px;box-shadow:0 18px 60px var(--shadow)}
+.fs-title{font-family:Figtree,sans-serif;font-size:34px;font-weight:800;text-align:center}
+.fs-artist{color:var(--fg2);margin-top:-14px}
+.fs-lyr .line{font-size:24px}
+.fs-lyr .line.cur{font-size:30px}
+.fs-hint{position:fixed;top:14px;right:16px;display:flex;gap:8px;z-index:61}
+kbd{font:11px/1 ui-monospace,Consolas,monospace;background:var(--raised);border:1px solid var(--line);
+  border-bottom-width:2px;border-radius:5px;padding:3px 6px;color:var(--fg2)}
+
+/* ---------- overlays ---------- */
+.overlay{position:fixed;inset:0;z-index:70;background:color-mix(in srgb,black 45%,transparent);
+  display:none;align-items:center;justify-content:center}
+.overlay.on{display:flex}
+.modal{width:min(880px,94vw);height:min(600px,90vh);background:var(--surface);border:1px solid var(--line);
+  border-radius:14px;box-shadow:0 30px 80px var(--shadow);display:flex;overflow:hidden}
+.set-nav{width:220px;flex:none;border-right:1px solid var(--line);padding:14px 10px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:2px}
+.set-nav .lbl{font-size:10.5px;letter-spacing:.8px;color:var(--fg3);padding:10px 10px 4px}
+.set-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;text-align:left;
+  color:var(--fg2);width:100%}
+.set-item:hover{background:var(--hover)}
+.set-item.on{background:var(--hover);color:var(--fg);font-weight:600}
+.set-body{flex:1;min-width:0;overflow-y:auto;padding:22px 26px}
+.crumb{font-size:12px;color:var(--fg3);margin-bottom:16px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .rt{min-width:0}
+.row b{display:block;font-size:13.5px;font-weight:600}
+.row small{color:var(--fg3);font-size:12px}
+.row .ctl{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.switch{width:36px;height:20px;border-radius:999px;background:var(--hover);position:relative;
+  transition:background .15s;border:1px solid var(--line)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:999px;
+  background:var(--fg3);transition:all .15s}
+.switch.on{background:var(--acc-a);border-color:transparent}
+.switch.on::after{left:18px;background:#fff}
+.btn{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 16px;border-radius:999px;
+  background:var(--raised);border:1px solid var(--line);font-size:12.5px;color:var(--fg)}
+.btn:hover{background:var(--hover)}
+.btn.primary{background:var(--acc-a);border-color:transparent;color:#101014;font-weight:700}
+.btn.primary[disabled]{opacity:.4;pointer-events:none}
+select.sel,input.txt{background:var(--raised);border:1px solid var(--line);border-radius:8px;
+  padding:7px 10px;color:var(--fg);outline:none}
+input.txt{width:100%}
+
+/* command palette */
+.pal{width:min(560px,94vw);background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 30px 80px var(--shadow);overflow:hidden;align-self:flex-start;margin-top:10vh}
+.pal input{width:100%;border:0;background:none;outline:none;padding:16px 18px;font-size:15px;
+  color:var(--fg);border-bottom:1px solid var(--line)}
+.pal-list{max-height:340px;overflow-y:auto;padding:6px}
+.pal-sec{font-size:10.5px;letter-spacing:.8px;color:var(--fg3);padding:10px 12px 4px}
+.pal-item{display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:8px;width:100%;
+  text-align:left;color:var(--fg2)}
+.pal-item:hover,.pal-item.cur{background:var(--hover);color:var(--fg)}
+
+/* devices popup */
+.devpop{position:fixed;z-index:65;width:320px;background:var(--raised);border:1px solid var(--line);
+  border-radius:14px;box-shadow:0 24px 60px var(--shadow);padding:6px;display:none}
+.devpop.on{display:block}
+.devsec{font-size:10.5px;letter-spacing:.8px;color:var(--fg3);padding:10px 12px 4px}
+.dev{display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;width:100%;text-align:left}
+.dev:hover{background:var(--hover)}
+.dev .check{margin-left:auto;color:var(--acc-a);visibility:hidden}
+.dev.on .check{visibility:visible}
+.party{border-top:1px solid var(--line);margin-top:6px;padding:10px 12px 12px}
+.qr{width:76px;height:76px;border-radius:8px;background:
+  conic-gradient(var(--fg) 25%,transparent 0 50%,var(--fg) 0 75%,transparent 0);
+  background-size:12px 12px;border:6px solid #fff;image-rendering:pixelated;flex:none}
+.code{font:700 20px/1 Figtree,monospace;letter-spacing:4px;color:var(--acc-a)}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%) translateY(8px);z-index:90;
+  background:var(--raised);border:1px solid var(--line);border-radius:999px;padding:9px 18px;
+  font-size:12.5px;color:var(--fg);opacity:0;pointer-events:none;transition:all .18s;white-space:nowrap}
+.toast.on{opacity:1;transform:translateX(-50%)}
+
+/* transfer views */
+.tr-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.tr-card{background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.statrow{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.stat{background:var(--raised);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.stat b{font-family:Figtree,sans-serif;font-size:26px;font-weight:800}
+.stat small{display:block;color:var(--fg3);font-size:11.5px}
+.stat.look{border-color:var(--acc-a)}
+.steps{display:flex;gap:8px;font-size:12px;color:var(--fg3);flex-wrap:wrap}
+.steps .done{color:var(--ok)}
+.steps .cur{color:var(--fg);font-weight:600}
+.trbar{height:5px;border-radius:3px;background:var(--hover);overflow:hidden;margin:12px 0 4px}
+.trbar i{display:block;height:100%;width:0;background:var(--acc-a)}
+.twocol{display:grid;grid-template-columns:1fr 24px 1fr;align-items:center;gap:8px;padding:7px 10px;
+  border-radius:8px}
+.twocol:hover{background:var(--hover)}
+.tc{display:flex;align-items:center;gap:10px;min-width:0}
+.tc .t{width:32px;height:32px;border-radius:6px;flex:none}
+.tc b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tc small{color:var(--fg3);font-size:11px}
+.dots{color:var(--fg3)}
+
+@media (max-width:860px){
+  .app{grid-template-columns:0 1fr}
+  .sidebar{position:fixed;z-index:50;top:0;bottom:0;left:0;width:min(280px,84vw);margin-left:-290px;
+    box-shadow:0 0 60px var(--shadow)}
+  .sidebar.open{margin-left:0}
+  .scrim{position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.4);display:none}
+  .scrim.on{display:block}
+  .pbar{grid-template-columns:1fr auto;grid-template-rows:auto auto;row-gap:6px;padding-top:12px}
+  .pb-center{grid-column:1 / -1;grid-row:2;justify-content:center}
+  .pb-right{display:none}
+  .caption{display:none}
+  .modal{width:100vw;height:100vh;border-radius:0}
+  .set-nav{display:none}
+  .fs-col.art{flex-basis:100%!important}
+  .fs-col.lyr,.fs-col.queue{display:none}
+  .fs.hasq .fs-col.queue{display:flex}
+}
+@media (prefers-reduced-motion: reduce){
+  *{transition-duration:.01ms!important;animation:none!important}
+}
+.cover-a{background:linear-gradient(135deg,#1d4e89,#7ec8e3)}
+.cover-b{background:linear-gradient(135deg,#6d1a1a,#e04b2f)}
+.cover-c{background:linear-gradient(135deg,#1a3a1a,#7ac943)}
+.cover-d{background:linear-gradient(135deg,#2b1a4d,#8a63d2)}
+.cover-e{background:linear-gradient(135deg,#4d3800,#e0b23f)}
+.cover-f{background:linear-gradient(135deg,#111,#3d3d3d)}
+.cover-g{background:linear-gradient(135deg,#560a0a,#ff8c69)}
+.cover-h{background:linear-gradient(135deg,#0b3d3b,#38c6b4)}
+.nowcov{background:linear-gradient(135deg,#0f3b52,#4ad6c2)}
+</style>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-lib" viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M14.5 5l4.5 15"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="10" rx="2"/><path d="M7 19h6M10 15v4"/><path d="M19 8v8"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-queue" viewBox="0 0 24 24"><path d="M4 6h12M4 11h12M4 16h6"/><circle cx="17" cy="16" r="3"/><path d="M20 16V8l2-1"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-shuf" viewBox="0 0 24 24"><path d="M4 6h3l4 6m0-6h3.5M4 17h3l9-11h4m0 11h-4l-2-3"/><path d="M18 3v3m0 12v3m3-15-3 3 3 3m-3 6 3 3"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14"/><path d="m18 5-9 7 9 7z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14"/><path d="m6 5 9 7-9 7z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M4 12a6 6 0 0 1 6-6h9m0 0-3-3m3 3-3 3"/><path d="M20 12a6 6 0 0 1-6 6H5m0 0 3 3m-3-3 3-3"/></symbol>
+  <symbol id="i-listplus" viewBox="0 0 24 24"><path d="M4 6h12M4 11h12M4 16h7"/><path d="M17 14v6M14 17h6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M4.4 6l2.1 2.1M17.5 15.9l2.1 2.1M2.8 12h3M18.2 12h3M4.4 18l2.1-2.1M17.5 8.1l2.1-2.1"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.3"/><circle cx="15" cy="6" r="1.3"/><circle cx="9" cy="12" r="1.3"/><circle cx="15" cy="12" r="1.3"/><circle cx="9" cy="18" r="1.3"/><circle cx="15" cy="18" r="1.3"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4 12H2m20 0h-2M5 5l1.5 1.5M17.5 17.5 19 19M19 5l-1.5 1.5M6.5 17.5 5 19"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4-4m-4 4-4-4"/><path d="M5 20h14"/></symbol>
+  <symbol id="i-party" viewBox="0 0 24 24"><circle cx="8" cy="9" r="3.4"/><circle cx="16.5" cy="10.5" r="2.6"/><path d="M2.5 19a6 6 0 0 1 11 0M14.5 19a5 5 0 0 1 7-4.4"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 64 64">
+    <defs><radialGradient id="lg" cx="50%" cy="42%" r="70%">
+      <stop offset="0%" stop-color="#A24DFF"/><stop offset="100%" stop-color="#3B0F6B"/>
+    </radialGradient></defs>
+    <circle cx="32" cy="32" r="32" fill="url(#lg)"/>
+    <rect x="14" y="22" width="36" height="22" rx="11" fill="none" stroke="#fff" stroke-width="4"/>
+    <path d="M26 28.5h12L32 37.5z" fill="#fff"/>
+  </symbol>
+</svg>
+
+<div class="app" id="app" data-accent="teal">
+  <div class="scrim" id="scrim"></div>
+
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-head">
+      <button class="iconbtn" id="burger" title="Collapse sidebar" aria-label="Toggle sidebar">
+        <svg class="ic"><use href="#i-menu"/></svg></button>
+      <svg width="30" height="30" aria-label="FasTUBE logo"><use href="#i-logo"/></svg>
+      <span class="wordmark">FasTUBE</span>
+    </div>
+    <nav class="sb-nav">
+      <button class="nav-item active" data-nav="home"><svg class="ic"><use href="#i-home"/></svg>Home</button>
+      <button class="nav-item" data-nav="explore"><svg class="ic"><use href="#i-compass"/></svg>Explore</button>
+      <button class="nav-item" data-nav="library"><svg class="ic"><use href="#i-lib"/></svg>Library</button>
+    </nav>
+    <div class="sb-divider"></div>
+    <div class="sb-label">PLAYLISTS</div>
+    <div class="sb-list" id="sblist"></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <button class="tbtn" id="back" aria-label="Back"><svg class="ic"><use href="#i-left"/></svg></button>
+      <button class="tbtn" id="fwd" disabled aria-label="Forward"><svg class="ic"><use href="#i-right"/></svg></button>
+      <button class="tbtn" id="refresh" aria-label="Refresh"><svg class="ic"><use href="#i-refresh"/></svg></button>
+      <div class="searchpill">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input id="search" placeholder="Search songs, albums, artists" aria-label="Search">
+      </div>
+      <div class="top-right">
+        <div class="caption">
+          <button class="pfp" id="pfp" title="Account" aria-label="Account and settings"><svg class="ic"><use href="#i-user"/></svg></button>
+          <div class="cap-div"></div>
+          <button class="cap" aria-label="Minimize"><svg class="ic"><path d="M5 12h14"/></svg></button>
+          <button class="cap" aria-label="Maximize"><svg class="ic"><rect x="5.5" y="5.5" width="13" height="13" rx="3.5"/></svg></button>
+          <button class="cap close" id="capclose" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="content" id="content">
+      <!-- HOME -->
+      <section class="screen on" id="s-home">
+        <div class="chips" id="chips"></div>
+        <h2 class="sec">Song mixes</h2>
+        <div class="mixgrid" id="mixgrid"></div>
+        <div class="sec-head"><h2 class="sec">Listen again</h2>
+          <span><button class="tbtn" aria-label="Scroll back"><svg class="ic"><use href="#i-left"/></svg></button>
+          <button class="tbtn" aria-label="Scroll forward"><svg class="ic"><use href="#i-right"/></svg></button></span></div>
+        <div class="cardrow" id="cardrow"></div>
+        <h2 class="sec">Covers and remixes</h2>
+        <div class="mixgrid" id="mixgrid2"></div>
+      </section>
+
+      <!-- EXPLORE -->
+      <section class="screen" id="s-explore">
+        <h2 class="sec" style="margin-top:4px">New releases</h2>
+        <div class="cardrow" id="cardrow2"></div>
+        <h2 class="sec">Charts</h2>
+        <div class="mixgrid" id="mixgrid3"></div>
+      </section>
+
+      <!-- LIBRARY -->
+      <section class="screen" id="s-library">
+        <div class="chips">
+          <button class="chip on">Playlists</button><button class="chip">Liked songs</button>
+          <button class="chip">Albums</button><button class="chip">Artists</button>
+          <button class="chip">History</button><button class="chip">Downloads</button>
+        </div>
+        <div class="cardrow" id="libcards"></div>
+      </section>
+
+      <!-- PLAYLIST -->
+      <section class="screen" id="s-playlist">
+        <div class="pl-hero">
+          <div class="pl-cover cover-b"></div>
+          <div>
+            <div class="type">PLAYLIST</div>
+            <h1>Ash | Metal &amp; Breakcore</h1>
+            <div class="meta">PixelAsh &bull; 2 saves &bull; 1,742 songs, 123 hr 0 min</div>
+          </div>
+        </div>
+        <div class="pl-actions">
+          <button class="playbig" id="pl-play"><svg class="ic"><use href="#i-play"/></svg>Play</button>
+          <button class="pill"><svg class="ic"><use href="#i-shuf"/></svg>Shuffle</button>
+          <button class="pill"><svg class="ic"><use href="#i-more"/></svg></button>
+          <div class="pl-tools">
+            <button class="pill">Sort: Title</button>
+            <span class="pill" style="min-width:150px"><svg class="ic"><use href="#i-search"/></svg>
+              <input id="filterin" placeholder="Find in this list" style="border:0;background:none;outline:none;color:var(--fg);width:100%"></span>
+          </div>
+        </div>
+        <div class="scroll-x">
+          <table class="tracks" id="trtable">
+            <thead><tr><th class="num">#</th><th>TITLE</th><th>ALBUM</th><th>DATE ADDED</th>
+              <th style="text-align:right"><svg class="ic" style="width:14px"><use href="#i-clock"/></svg></th><th></th></tr></thead>
+            <tbody id="trbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- right panel: lyrics or queue, one at a time -->
+    <div class="rpanel" id="rpanel">
+      <div class="rp-head">
+        <b id="rp-title">Lyrics</b>
+        <button class="tbtn" id="rp-close" aria-label="Close panel"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="rp-body" id="rp-body"></div>
+    </div>
+  </div>
+
+  <!-- player bar -->
+  <footer class="pbar">
+    <div class="progress" id="progress"><div class="fill" id="progfill"></div></div>
+    <div class="pb-left">
+      <div class="pb-cov nowcov"></div>
+      <div class="pb-meta">
+        <b>The Edge of the World</b>
+        <small>Dragonforce &bull; Reaching into Infinity</small>
+        <div class="pb-actions">
+          <button class="pbtn" title="Add to playlist" aria-label="Add to playlist" style="width:28px;height:28px"><svg class="ic" style="width:15px"><use href="#i-listplus"/></svg></button>
+          <button class="pbtn" title="More" aria-label="More" style="width:28px;height:28px"><svg class="ic" style="width:15px"><use href="#i-more"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <div class="pb-center">
+      <button class="pbtn" id="shufbtn" title="Shuffle"><svg class="ic"><use href="#i-shuf"/></svg></button>
+      <button class="pbtn" title="Previous"><svg class="ic"><use href="#i-prev"/></svg></button>
+      <button class="pbtn big" id="playbtn" aria-label="Play or pause"><svg class="ic" id="playicon"><use href="#i-pause"/></svg></button>
+      <button class="pbtn" title="Next"><svg class="ic"><use href="#i-next"/></svg></button>
+      <button class="pbtn" id="repbtn" title="Repeat"><svg class="ic"><use href="#i-repeat"/></svg></button>
+    </div>
+    <div class="pb-right">
+      <span class="time" id="time">0:48 / 11:04</span>
+      <div class="vol">
+        <button class="pbtn" id="mutebtn" title="Mute"><svg class="ic"><use href="#i-vol"/></svg></button>
+        <input type="range" class="slider" id="volslider" min="0" max="100" value="35" aria-label="Volume">
+        <input class="volpct" id="volpct" value="35" inputmode="numeric" aria-label="Volume percent">
+      </div>
+      <button class="pbtn" id="devbtn" title="Devices"><svg class="ic"><use href="#i-devices"/></svg></button>
+      <button class="pbtn" id="lyrbtn" title="Lyrics"><svg class="ic"><use href="#i-mic"/></svg></button>
+      <button class="pbtn" id="queuebtn" title="Queue"><svg class="ic"><use href="#i-queue"/></svg></button>
+      <button class="pbtn" id="fsbtn" title="Fullscreen"><svg class="ic"><use href="#i-full"/></svg></button>
+    </div>
+  </footer>
+</div>
+
+<!-- devices popup -->
+<div class="devpop" id="devpop">
+  <div class="devsec">THIS COMPUTER</div>
+  <button class="dev on" data-dev="Windows default"><svg class="ic"><use href="#i-devices"/></svg>Windows default<svg class="ic check"><use href="#i-check"/></svg></button>
+  <button class="dev" data-dev="Headphones (G435 Wireless)"><svg class="ic"><use href="#i-devices"/></svg>Headphones (G435)<svg class="ic check"><use href="#i-check"/></svg></button>
+  <button class="dev" data-dev="Speakers (Realtek Audio)"><svg class="ic"><use href="#i-devices"/></svg>Speakers (Realtek)<svg class="ic check"><use href="#i-check"/></svg></button>
+  <div class="devsec">OTHER DEVICES</div>
+  <button class="dev" data-dev="Pixel phone"><svg class="ic"><use href="#i-phone"/></svg>Pixel phone<svg class="ic check"><use href="#i-check"/></svg></button>
+  <button class="dev" data-dev="DESKTOP-HOME"><svg class="ic"><use href="#i-devices"/></svg>DESKTOP-HOME<svg class="ic check"><use href="#i-check"/></svg></button>
+  <button class="dev" data-dev="Living Room TV"><svg class="ic"><use href="#i-tv"/></svg>Living Room TV<svg class="ic check"><use href="#i-check"/></svg></button>
+  <div class="party">
+    <button class="btn primary" id="partystart" style="width:100%;justify-content:center">Start party</button>
+    <div id="invite" hidden style="margin-top:12px">
+      <div style="display:flex;gap:12px;align-items:center">
+        <div class="qr" aria-hidden="true"></div>
+        <div>
+          <div class="code">J7K2MX</div>
+          <div style="font-size:11px;color:var(--fg3);margin-top:6px">pixelash6.github.io/fastube-join/j</div>
+          <div style="font-size:11px;color:var(--fg3)">opens fastube:// on their PC</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+        <span style="font-size:11.5px;color:var(--fg3)">Mode</span>
+        <button class="chip on" data-mode="party">Party - one speaker</button>
+        <button class="chip" data-mode="sync">In sync</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- fullscreen -->
+<div class="fs" id="fs">
+  <div class="fs-hint">
+    <span class="pill"><kbd>Q</kbd> queue</span><span class="pill"><kbd>Esc</kbd> exit</span>
+  </div>
+  <div class="fs-cols">
+    <div class="fs-col art">
+      <div class="fs-art">
+        <div class="fs-cov nowcov"></div>
+        <div style="text-align:center">
+          <div class="fs-title">The Edge of the World</div>
+          <div class="fs-artist">Dragonforce &bull; Reaching into Infinity</div>
+        </div>
+        <div style="width:min(420px,70%)">
+          <div class="progress" id="progress2" style="position:static;height:4px;border-radius:2px">
+            <div class="fill" id="progfill2"></div></div>
+          <div style="display:flex;justify-content:space-between;margin-top:4px">
+            <span class="time" id="time2">0:48</span><span class="time">11:04</span></div>
+        </div>
+        <div class="pb-center">
+          <button class="pbtn"><svg class="ic"><use href="#i-shuf"/></svg></button>
+          <button class="pbtn"><svg class="ic"><use href="#i-prev"/></svg></button>
+          <button class="pbtn big"><svg class="ic"><use href="#i-pause"/></svg></button>
+          <button class="pbtn"><svg class="ic"><use href="#i-next"/></svg></button>
+          <button class="pbtn"><svg class="ic"><use href="#i-repeat"/></svg></button>
+        </div>
+        <div class="vol" style="color:#fff">
+          <svg class="ic"><use href="#i-vol"/></svg>
+          <input type="range" class="slider" min="0" max="100" value="35" aria-label="Volume">
+        </div>
+      </div>
+    </div>
+    <div class="fs-col lyr"><div class="lyr" id="fslyr"></div></div>
+    <div class="fs-col queue"><div class="rp-body" id="fsq"></div></div>
+  </div>
+</div>
+
+<!-- settings modal -->
+<div class="overlay" id="setov">
+  <div class="modal">
+    <div class="set-nav" id="setnav">
+      <div class="lbl">LISTENING</div>
+      <button class="set-item" data-set="playback"><svg class="ic"><use href="#i-play"/></svg>Playback</button>
+      <button class="set-item" data-set="sound"><svg class="ic"><use href="#i-vol"/></svg>Sound</button>
+      <button class="set-item" data-set="lyrics"><svg class="ic"><use href="#i-mic"/></svg>Lyrics</button>
+      <div class="lbl">LOOK</div>
+      <button class="set-item" data-set="appearance"><svg class="ic"><use href="#i-sun"/></svg>Appearance</button>
+      <div class="lbl">ACCOUNTS</div>
+      <button class="set-item" data-set="account"><svg class="ic"><use href="#i-user"/></svg>Account</button>
+      <button class="set-item" data-set="connections"><svg class="ic"><use href="#i-party"/></svg>Connections</button>
+      <div class="lbl">APP</div>
+      <button class="set-item" data-set="downloads"><svg class="ic"><use href="#i-down"/></svg>Downloads</button>
+      <button class="set-item" data-set="shortcuts"><svg class="ic"><use href="#i-grip"/></svg>Keyboard shortcuts</button>
+      <button class="set-item" data-set="advanced"><svg class="ic"><use href="#i-gear"/></svg>Advanced</button>
+      <button class="set-item" data-set="about"><svg class="ic"><use href="#i-logo"/></svg>About</button>
+    </div>
+    <div class="set-body" id="setbody"></div>
+  </div>
+</div>
+
+<!-- command palette -->
+<div class="overlay" id="palov" style="align-items:flex-start;justify-content:center">
+  <div class="pal">
+    <input id="palinput" placeholder="Search pages, settings, playlists and actions" aria-label="Command palette">
+    <div class="pal-list" id="pallist"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+/* ---------- data ---------- */
+const TRACKS=[
+ ["All Hope Is Gone","Slipknot","All Hope Is Gone","Jan 29, 2024","4:38",1],
+ ["All Out Life","Slipknot","All Out Life","Jan 29, 2024","5:58",0],
+ ["Psychosocial","Slipknot","All Hope Is Gone","Jan 29, 2024","4:34",1],
+ ["Unsainted","Slipknot","We Are Not Your Kind","Mar 9, 2024","4:18",1],
+ ["Memento Mori","Lamb of God","Lamb of God","Feb 4, 2024","5:42",0],
+ ["Blinded","As I Lay Dying","Shaped By Fire","Jan 29, 2024","3:55",0],
+ ["The Devil in I","Slipknot",".5: The Gray Chapter","Jan 29, 2024","4:12",1],
+ ["Before I Forget","Slipknot","Vol. 3","Jan 29, 2024","4:17",1],
+ ["Eye Of The Storm","Watt White","Dare Anything EP","Mar 27, 2025","3:36",0],
+ ["Bury the Light","Casey Edwards","Devil May Cry","Mar 27, 2025","6:23",0],
+ ["Through the Fire","Crowbar","Odd Fellows Rest","Jan 29, 2024","5:26",0],
+ ["Night Witches","Sabaton","Heroes","Jan 29, 2024","3:02",0]];
+const PLAYLISTS=[
+ ["Trap","PixelAsh","341 tracks","cover-d"],["Vremuri Bune","PixelAsh","287 tracks","cover-a"],
+ ["Vremuri Bune","PixelAsh","270 tracks","cover-e"],["Electro & H4rd$style","PixelAsh","416 tracks","cover-c"],
+ ["Ash | Metal & Breakcore","PixelAsh","1,583 tracks","cover-b"]];
+const MIXES=[["Medusa","Aerozen"],["schimbari","OSCAR"],["Cleopatra","IDK"],["Pala Mande","Azteca"],
+ ["Desire","Morris"],["Tenebre Rosso Sangue","KEYGEN CHURCH"],["Undeva in Balkani","Puya"],
+ ["Sexy Bitch","David Guetta"],["You'll Never Find Me","Korn"],["Undeva","Puya"],["Amo","Anda Adam"],
+ ["Sarba Ciobaneasca","E-An-Na"],["Criminal","Smiley"],["How You Remind Me","Nickelback"],
+ ["Scuze Mama","Ian"],["Death Blooms","Mudvayne"]];
+const CARDS=[["Replay Mix","Mix - YouTube Music","cover-f"],["VALIDARE","Song - Oscar","cover-b"],
+ ["Change","Song - Puya","cover-e"],["RAMAS BUN","Song - RAVA","cover-a"],
+ ["Reaching into Infinity","Song - Dragonforce","cover-d"],["Buji","Song - Azteca","cover-h"],
+ ["Waterboy Freestyle","Song - Oscar","cover-c"],["Vampiri","Song - Oscar","cover-g"]];
+const CHIPS=["Energize","Relax","Feel good","Party","Commute","Workout","Romance","Sad","Focus","Sleep"];
+const LYRICS=[
+ {t:30,words:"We were dancing on the edge of a dream"},
+ {t:44,words:"and the night was young, the engines screamed"},
+ {t:58,words:"far away the signal found us here"},
+ {t:72,words:"one more mile and the dawn appears"},
+ {t:86,words:"hold the line, the horizon burns"},
+ {t:100,words:"we were born to turn and never stop"},
+ {t:114,words:"past the edge of the world we ride"}];
+const PAL=[
+ ["sec","PAGES"],["Home","i-home","nav:home"],["Explore","i-compass","nav:explore"],
+ ["Library > Playlists","i-lib","nav:library"],["Library > Liked songs","i-lib","nav:library"],
+ ["Library > Downloads","i-down","nav:library"],
+ ["sec","SETTINGS"],["Appearance","i-sun","set:appearance"],["Sound","i-vol","set:sound"],
+ ["Connections","i-party","set:connections"],["About","i-logo","set:about"],
+ ["sec","ACTIONS"],["Toggle lyrics panel","i-mic","act:lyrics"],["Toggle queue panel","i-queue","act:queue"],
+ ["Fullscreen","i-full","act:fs"],["Start party","i-party","act:dev"],
+ ["Download this playlist","i-down","act:dl"],["Switch theme","i-moon","act:theme"],
+ ["Cycle album-art accent (demo)","i-shuf","act:accent"]];
+
+/* ---------- tiny helpers ---------- */
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const app=$("#app");
+let toastT;
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");
+  clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),1800)}
+function fmt(s){s=Math.max(0,Math.floor(s));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+
+/* ---------- build lists ---------- */
+$("#chips").innerHTML=CHIPS.map(c=>`<button class="chip">${c}</button>`).join("");
+$$("#chips .chip").forEach(c=>c.onclick=()=>toast(c.textContent+" mood: M3"));
+const mixrow=([t,a,cls],i)=>`<button class="mixrow"><div class="t cover-${"abcdefgh"[i%8]}"></div>
+  <div style="min-width:0"><b>${t}</b><small>${a} &bull; ${(2+i)*7}.${i}M plays</small></div></button>`;
+$("#mixgrid").innerHTML=MIXES.slice(0,8).map(mixrow).join("");
+$("#mixgrid2").innerHTML=MIXES.slice(8).map(mixrow).join("");
+$("#mixgrid3").innerHTML=MIXES.slice(2,10).map(mixrow).join("");
+const card=([t,s,cls])=>`<button class="card"><div class="cov ${cls}"></div><b>${t}</b><small>${s}</small></button>`;
+$("#cardrow").innerHTML=CARDS.map(card).join("");
+$("#cardrow2").innerHTML=CARDS.slice(2).map(card).join("");
+$("#libcards").innerHTML=PLAYLISTS.map(([n,o,tr,cls])=>
+  `<button class="card" data-nav="playlist"><div class="cov ${cls}"></div><b>${n}</b><small>${o} - ${tr}</small></button>`).join("");
+$("#sblist").innerHTML=PLAYLISTS.map(([n,o,tr,cls],i)=>
+  `<button class="pl-item" data-nav="playlist"><div class="pl-thumb ${cls}"></div>
+   <div style="min-width:0"><b>${n}</b><small>${o} &bull; ${tr}</small></div></button>`).join("");
+function trackrows(f){
+  f=(f||"").toLowerCase();
+  return TRACKS.map((t,i)=>({t,i})).filter(({t})=>!f||t[0].toLowerCase().includes(f))
+  .map(({t,i})=>`<tr class="r"><td class="num">${i+1}</td>
+   <td><div class="tt"><div class="t cover-${"abcdefgh"[i%8]}"></div>
+   <div style="min-width:0"><b>${t[0]}${t[5]?'<span class="badge-e">E</span>':""}</b><small>${t[1]}</small></div></div></td>
+   <td>${t[2]}</td><td>${t[3]}</td><td class="dur">${t[4]}</td>
+   <td style="width:30px;color:var(--fg3)"><svg class="ic" style="width:15px"><use href="#i-more"/></svg></td></tr>`).join("");
+}
+$("#trbody").innerHTML=trackrows();
+
+/* ---------- navigation ---------- */
+const screens=["home","explore","library","playlist"];
+let hist=["home"],hi=0;
+function show(name,push=true){
+  screens.forEach(s=>$("#s-"+s).classList.toggle("on",s===name));
+  $$(".nav-item").forEach(n=>n.classList.toggle("active",n.dataset.nav===name));
+  if(push){hist=hist.slice(0,hi+1);hist.push(name);hi++}
+  $("#back").disabled=hi<=0;$("#fwd").disabled=hi>=hist.length-1;
+  $("#content").scrollTop=0;
+}
+document.body.addEventListener("click",e=>{
+  const n=e.target.closest("[data-nav]");
+  if(n){show(n.dataset.nav)}
+});
+$("#back").onclick=()=>{if(hi>0){hi--;show(hist[hi],false)}};
+$("#fwd").onclick=()=>{if(hi<hist.length-1){hi++;show(hist[hi],false)}};
+$("#refresh").onclick=e=>{const s=$("#refresh svg");s.style.transition="transform .5s";
+  s.style.transform="rotate(360deg)";setTimeout(()=>s.style.transform="",520);toast("Reloaded")};
+$("#search").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.value.trim()){show("playlist");toast("Search results (M4)")}});
+$("#filterin").addEventListener("input",e=>{$("#trbody").innerHTML=trackrows(e.target.value)});
+$$("#chips .chip").forEach(c=>c.onclick=()=>{$$("#chips .chip").forEach(x=>x.classList.remove("on"));c.classList.add("on")});
+
+/* ---------- sidebar (phone) ---------- */
+$("#burger").onclick=()=>{
+  if(matchMedia("(max-width:860px)").matches){
+    $("#sidebar").classList.toggle("open");$("#scrim").classList.toggle("on");
+  }else{
+    const c=$("#app").style.gridTemplateColumns;
+    $("#app").style.gridTemplateColumns=c==="72px 1fr"?"236px 1fr":"72px 1fr";
+  }};
+$("#scrim").onclick=()=>{$("#sidebar").classList.remove("open");$("#scrim").classList.remove("on")};
+
+/* ---------- player state ---------- */
+const DUR=664;let t=48.5,playing=true,vol=35,muted=false;
+function paint(){
+  const p=(t/DUR*100).toFixed(2)+"%";
+  $("#progfill").style.width=p;$("#progfill2").style.width=p;
+  $("#time").textContent=fmt(t)+" / "+fmt(DUR);$("#time2").textContent=fmt(t);
+  karaoke();
+}
+let raf=0,last=0;
+function tick(ts){
+  if(!playing){raf=0;return}
+  if(last)t+=(ts-last)/1000;last=ts;
+  if(t>=DUR)t=0;
+  paint();raf=requestAnimationFrame(tick);
+}
+function ensureLoop(){if(playing&&!raf){last=0;raf=requestAnimationFrame(tick)}}
+$("#playbtn").onclick=()=>{playing=!playing;
+  $("#playicon firstChild");
+  $("#playicon").innerHTML='<use href="#i-'+(playing?"pause":"play")+'"/>';
+  ensureLoop();toast(playing?"Playing":"Paused")};
+function seekClient(e,el){const r=el.getBoundingClientRect();
+  t=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*DUR;paint()}
+$("#progress").onclick=e=>seekClient(e,$("#progress"));
+$("#progress2").onclick=e=>seekClient(e,$("#progress2"));
+$("#pl-play").onclick=()=>{if(!playing)$("#playbtn").click();toast("Playing playlist")};
+function setVol(v){vol=Math.max(0,Math.min(100,Math.round(v)));
+  $("#volslider").value=vol;$("#volpct").value=vol;
+  $("#volslider").style.background=`linear-gradient(90deg,#fff ${vol}%,rgba(255,255,255,.25) ${vol}%)`}
+$("#volslider").oninput=e=>setVol(e.target.value);
+$("#volpct").addEventListener("change",e=>{const v=parseFloat(e.target.value);
+  if(isNaN(v)){e.target.value=vol;return}setVol(v);toast("Volume "+vol+"%")});
+$("#mutebtn").onclick=()=>{muted=!muted;toast(muted?"Muted":"Unmuted")};
+$("#shufbtn").onclick=e=>e.currentTarget.classList.toggle("lit");
+$("#repbtn").onclick=e=>e.currentTarget.classList.toggle("lit");
+$("#capclose").onclick=()=>toast("Release build: closes to tray (M10)");
+
+/* ---------- lyrics ---------- */
+const words=l=>l.words.split(" ").map((w,i,a)=>({w,
+  s:l.t+i*(2.6/a.length),e:l.t+(i+1)*(2.6/a.length)}));
+const LINES=LYRICS.map(l=>({t:l.t,ws:words(l)}));
+function lineHTML(l,cur){
+  return `<div class="line${cur?" cur":""}" data-seek="${l.t}">`+
+    l.ws.map(w=>`<span class="w" data-s="${w.s}" data-e="${w.e}">${w.w}
+      <span class="fillw" aria-hidden="true">${w.w}</span></span>`).join("")+`</div>`;
+}
+$("#rp-body").innerHTML=`<div class="lyr" id="lyrbox">${LINES.map(l=>lineHTML(l,false)).join("")}</div>`;
+$("#fslyr").innerHTML=$("#rp-body").innerHTML;
+function karaoke(){
+  const boxes=[$("#lyrbox"),$("#fslyr")];
+  boxes.forEach(box=>{if(!box)return;
+    let cur=-1;
+    $$(".line",box).forEach((el,i)=>{
+      const start=+el.dataset.seek,end=i<LINES.length-1?LINES[i+1].t:LINES[i].t+14;
+      const isCur=t>=start&&t<end;
+      el.classList.toggle("cur",isCur);if(isCur)cur=i;
+      $$(".w",el).forEach(w=>{
+        const s=+w.dataset.s,e=+w.dataset.e,f=$(".fillw",w);
+        if(t<s){f.style.width="0"}
+        else if(t>=e){f.style.width="100%"}
+        else{f.style.width=((t-s)/(e-s)*100).toFixed(1)+"%"}
+      });
+    });
+    const c=$$(".line",box)[cur];
+    if(c&&box.parentElement.closest(".rpanel.on, .fs.on"))c.scrollIntoView({block:"center",behavior:"smooth"});
+  });
+}
+document.body.addEventListener("click",e=>{
+  const l=e.target.closest("[data-seek]");
+  if(l){t=+l.dataset.seek;paint();toast("Seeked to "+fmt(t))}
+});
+karaoke();
+
+/* ---------- right panel ---------- */
+let panel=null;
+function buildQueue(el){
+  el.innerHTML=`<div class="qsec">NOW PLAYING</div>
+  <button class="qrow"><div class="t nowcov"></div><div style="min-width:0"><b>The Edge of the World</b>
+    <small>Dragonforce - 0:48 / 11:04</small></div></button>
+  <div class="qsec">IN QUEUE</div>
+  <button class="qrow"><svg class="ic grip"><use href="#i-grip"/></svg><div class="t cover-e"></div>
+    <div style="min-width:0"><b>added from my phone</b><small>friend - 3:12</small></div></button>
+  <div class="qsec">NEXT UP</div>`+
+  TRACKS.slice(0,6).map((tr,i)=>`<button class="qrow"><svg class="ic grip"><use href="#i-grip"/></svg>
+    <div class="t cover-${"abcdefgh"[i%8]}"></div><div style="min-width:0"><b>${tr[0]}</b>
+    <small>${tr[1]} - ${tr[4]}</small></div></button>`).join("");
+}
+buildQueue($("#fsq"));
+function setPanel(which){
+  panel=which;
+  $("#rpanel").classList.toggle("on",!!which);
+  $("#lyrbtn").classList.toggle("lit",which==="lyrics");
+  $("#queuebtn").classList.toggle("lit",which==="queue");
+  if(which){$("#rp-title").textContent=which==="lyrics"?"Lyrics":"Queue";
+    $("#rp-body").innerHTML=which==="lyrics"
+      ?`<div class="lyr" id="lyrbox">${LINES.map(l=>lineHTML(l,false)).join("")}</div>`
+      :`<div id="qbox"></div>`;
+    if(which==="queue")buildQueue($("#qbox"));karaoke();}
+}
+$("#lyrbtn").onclick=()=>setPanel(panel==="lyrics"?null:"lyrics");
+$("#queuebtn").onclick=()=>setPanel(panel==="queue"?null:"queue");
+$("#rp-close").onclick=()=>setPanel(null);
+
+/* ---------- fullscreen ---------- */
+let fsOn=false;
+function setFs(on){fsOn=on;$("#fs").classList.toggle("on",on);
+  $("#fsbtn").classList.toggle("lit",on)}
+$("#fsbtn").onclick=()=>setFs(!fsOn);
+$("#fs").onclick=e=>{if(e.target.classList.contains("fs-col"))setFs(false)};
+
+/* ---------- devices popup ---------- */
+const devpop=$("#devpop");
+$("#devbtn").onclick=e=>{e.stopPropagation();
+  const r=$("#devbtn").getBoundingClientRect();
+  devpop.classList.toggle("on");
+  devpop.style.right=Math.max(10,innerWidth-r.right-6)+"px";
+  devpop.style.bottom=(innerHeight-r.bottom+34+104)+"px";
+  devpop.style.bottom=(innerHeight-r.top+10)+"px";
+};
+document.addEventListener("click",e=>{
+  if(!devpop.contains(e.target)&&e.target.id!=="devbtn")devpop.classList.remove("on")});
+$$(".dev").forEach(d=>d.onclick=()=>{$$(".dev").forEach(x=>x.classList.remove("on"));
+  d.classList.add("on");toast("Output: "+d.dataset.dev)});
+$("#partystart").onclick=()=>{const i=$("#invite");i.hidden=!i.hidden;
+  if(!i.hidden)toast("Party open: share the code, link or QR")};
+$$("[data-mode]").forEach(b=>b.onclick=()=>{$$("[data-mode]").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on");toast(b.dataset.mode==="party"?"Party: one speaker, guests control":"In sync: everyone plays the same moment")});
+
+/* ---------- theme + accent ---------- */
+const THEMES=()=>matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
+function setTheme(th){document.documentElement.dataset.theme=th;
+  try{localStorage.setItem("ftw-theme",th)}catch(e){}
+  const thsel=$("#thsel");if(thsel)thsel.value=th;
+  toast("Theme: "+th)}
+try{const saved=localStorage.getItem("ftw-theme");if(saved)setTheme(saved)}catch(e){}
+const ACCENTS=["teal","red","purple","gold"];
+function cycleAccent(){const cur=app.dataset.accent;
+  const next=ACCENTS[(ACCENTS.indexOf(cur)+1)%ACCENTS.length];
+  app.dataset.accent=next;toast("Accent: from album art ("+next+")")}
+function setReduce(on){app.classList.toggle("reduce",on);
+  $$(".switch[data-rm]").forEach(s=>s.classList.toggle("on",on))}
+$$(".switch[data-rm]").forEach(s=>s.onclick=()=>setReduce(!s.classList.contains("on")));
+
+/* ---------- settings modal ---------- */
+const setov=$("#setov");
+$("#pfp").onclick=()=>openSet("account");
+function openSet(sec){setov.classList.add("on");renderSet(sec)}
+function closeOv(){$$(".overlay").forEach(o=>o.classList.remove("on"))}
+$$("#setnav .set-item").forEach(b=>b.onclick=()=>renderSet(b.dataset.set));
+setov.addEventListener("click",e=>{if(e.target===setov)closeOv()});
+const SETS={
+ playback:()=>`<div class="crumb">Settings > Playback</div>
+  <div class="row"><div class="rt"><b>Audio quality</b><small>Auto picks the best your account allows</small></div>
+   <div class="ctl"><select class="sel"><option>Auto</option><option>Opus high</option><option>m4a 128k</option></select></div></div>
+  <div class="row"><div class="rt"><b>Normalize volume</b><small>Level matches between tracks</small></div>
+   <div class="ctl"><button class="switch on" aria-label="Normalize"></button></div></div>`,
+ sound:()=>`<div class="crumb">Settings > Sound</div>
+  <div class="row"><div class="rt"><b>Output device</b><small>Also in the devices popup on the player bar</small></div>
+   <div class="ctl"><select class="sel"><option>Windows default</option><option>Headphones (G435)</option><option>Speakers (Realtek)</option></select></div></div>
+  <div class="row"><div class="rt"><b>Transition style</b><small>What happens between two songs</small></div>
+   <div class="ctl"><select class="sel" id="transsel"><option>Gapless (none)</option><option selected>Equal-power crossfade</option><option>Linear crossfade</option><option>Smart fade (filter sweep)</option></select></div></div>
+  <div class="row"><div class="rt"><b>Crossfade length</b><small id="xlen">8 s</small></div>
+   <div class="ctl"><input type="range" class="slider" min="0" max="12" value="8" id="xlenSlider" style="background:var(--hover)"></div></div>
+  <div class="row"><div class="rt"><b>Smart switch</b><small>Start the fade where the music actually ends, not over trailing silence (default on)</small></div>
+   <div class="ctl"><button class="switch on" aria-label="Smart switch"></button></div></div>
+  <div class="row"><div class="rt"><b>Pinned outputs</b><small>Switch with Shift+Down from anywhere</small></div>
+   <div class="ctl"><select class="sel"><option>A: Headphones</option></select><select class="sel"><option>B: Speakers</option></select></div></div>`,
+ lyrics:()=>`<div class="crumb">Settings > Lyrics</div>
+  <div class="row"><div class="rt"><b>Providers</b><small>LRCLIB first, YouTube fallback, then plain text</small></div>
+   <div class="ctl"><select class="sel"><option>LRCLIB first</option><option>YouTube first</option></select></div></div>
+  <div class="row"><div class="rt"><b>Click a line to seek</b><small>Always on</small></div>
+   <div class="ctl"><button class="switch on" disabled style="opacity:.6"></button></div></div>`,
+ appearance:()=>`<div class="crumb">Settings > Appearance</div>
+  <div class="row"><div class="rt"><b>Theme</b><small>Dark and light, both built in</small></div>
+   <div class="ctl"><select class="sel" id="thsel"><option value="dark">Dark</option><option value="light">Light</option></select></div></div>
+  <div class="row"><div class="rt"><b>Accent from album art</b><small>Colors sampled from the playing cover, brand purple fallback</small></div>
+   <div class="ctl"><button class="switch on"></button></div></div>
+  <div class="row"><div class="rt"><b>Reduce motion</b><small>Opacity only, no movement</small></div>
+   <div class="ctl"><button class="switch" data-rm aria-label="Reduce motion"></button></div></div>`,
+ account:()=>`<div class="crumb">Settings > Account</div>
+  <div class="tr-card" style="display:flex;align-items:center;gap:14px">
+   <button class="pfp" style="width:42px;height:42px"><svg class="ic"><use href="#i-user"/></svg></button>
+   <div style="flex:1"><b>PixelAsh</b><small style="color:var(--fg3);display:block">Signed in with Google. Your home feed, library and
+   likes come from this account. Saved encrypted in Windows Credential Manager.</small></div>
+   <button class="btn" onclick="toast('Signed out (M4)')">Sign out</button></div>`,
+ connections:()=>`<div class="crumb">Settings > Connections</div>
+  <div class="row"><div class="rt"><b>Transfer from Spotify</b><small>Copy playlists and liked songs to YouTube Music</small></div>
+   <div class="ctl"><button class="btn" onclick="openTransfer()">Open</button></div></div>
+  <div class="row"><div class="rt"><b>Last.fm</b><small>Scrobble what you play, and what plays now</small></div>
+   <div class="ctl"><button class="btn" onclick="toast('Last.fm connect: token page (M10)')">Connect</button></div></div>
+  <div class="row"><div class="rt"><b>Discord Rich Presence</b><small>Show cover, title and timestamps in Discord</small></div>
+   <div class="ctl"><button class="switch" aria-label="Discord"></button></div></div>`,
+ downloads:()=>`<div class="crumb">Settings > Downloads</div>
+  <div class="row"><div class="rt"><b>Format</b><small>Downloaded playback always wins over streaming</small></div>
+   <div class="ctl"><select class="sel"><option>m4a (AAC)</option><option>opus</option></select></div></div>
+  <div class="row"><div class="rt"><b>Folder</b><small>%LOCALAPPDATA%\\FasTUBE\\downloads</small></div>
+   <div class="ctl"><button class="btn">Change</button></div></div>`,
+ shortcuts:()=>`<div class="crumb">Settings > Keyboard shortcuts</div>`+
+  [["Space","Play or pause"],["Right / Left","Seek 5 s"],["Ctrl+K","Command palette"],["L","Lyrics panel"],
+   ["Q","Queue panel"],["F","Fullscreen"],["Shift+Down","Switch pinned output"]].map(([k,d])=>
+   `<div class="row"><div class="rt"><b>${d}</b></div><div class="ctl"><kbd>${k}</kbd></div></div>`).join(""),
+ advanced:()=>`<div class="crumb">Settings > Advanced</div>
+  <div class="row"><div class="rt"><b>Stream engine</b><small>InnerTube + EJS fast path; yt-dlp fallback trips on 2 failures</small></div>
+   <div class="ctl"><button class="btn" onclick="toast('Engine update (M3)')">Update engine</button></div></div>
+  <div class="row"><div class="rt"><b>Cache</b><small>Covers, resolve results, lyrics</small></div>
+   <div class="ctl"><button class="btn" onclick="toast('Cache cleared')">Clear</button></div></div>`,
+ about:()=>`<div class="crumb">Settings > About</div>
+  <div class="row"><div class="rt"><b>FasTUBE</b><small>0.0.0-wireframe. Unofficial client: speaks YouTube Music's own web API.</small></div></div>
+  <div class="row"><div class="rt"><b>Licenses</b><small>MIT app; third-party notices ship in the installer</small></div></div>`};
+function renderSet(sec){
+  $$("#setnav .set-item").forEach(b=>b.classList.toggle("on",b.dataset.set===sec));
+  $("#setbody").innerHTML=(SETS[sec]||SETS.playback)();
+  const ts=$("#transsel");if(ts)ts.onchange=()=>toast("Transition: "+ts.value);
+  const xs=$("#xlenSlider");if(xs)xs.oninput=()=>{$("#xlen").textContent=xs.value+" s"};
+  const th=$("#thsel");if(th){th.value=document.documentElement.dataset.theme||THEMES();
+    th.onchange=()=>setTheme(th.value)}
+}
+
+/* ---------- transfer from spotify ---------- */
+function openTransfer(){
+  renderSet("connections");
+  $("#setbody").innerHTML=`
+  <div class="crumb">Settings &gt; Connections &gt; Transfer from Spotify</div>
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+    <div style="width:40px;height:40px;border-radius:999px;background:#1DB954;display:flex;align-items:center;justify-content:center;color:#08210f;font-weight:800">S</div>
+    <div><b style="font-size:20px;font-family:Figtree,sans-serif">Transfer from Spotify</b>
+    <div style="color:var(--fg3);font-size:12px">Copy your playlists into YouTube Music. Runs in the background.</div></div>
+  </div>
+  <div class="tr-grid">
+    <div class="tr-card">
+      <div class="devsec">1 - WHAT TO COPY</div>
+      ${PLAYLISTS.map(([n,o],i)=>`<button class="dev tr-sel" data-n="${n}">
+        <div class="t cover-${"abcdefgh"[i%8]}" style="width:32px;height:32px;border-radius:6px"></div>
+        <div style="min-width:0"><b>${n}</b><small>Playlist - ${o}</small></div>
+        <svg class="ic check" style="margin-left:auto"><use href="#i-check"/></svg></button>`).join("")}
+      <div style="font-size:11.5px;color:var(--fg3);margin:10px 0 6px">Or paste any playlist link</div>
+      <input class="txt" placeholder="https://open.spotify.com/playlist/...">
+    </div>
+    <div>
+      <div class="tr-card">
+        <div class="devsec">2 - SPOTIFY ACCOUNT</div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <div style="flex:1"><b>PixelAsh</b><small style="display:block;color:var(--fg3)">Signed in - works with Free and Premium</small></div>
+          <button class="btn" onclick="toast('sp_dc sign-in (M7)')">Change</button></div>
+      </div>
+      <div class="tr-card" style="margin-top:14px">
+        <div class="devsec">3 - NEW YOUTUBE MUSIC PLAYLIST</div>
+        <input class="txt" value="Same as on Spotify" style="margin-bottom:8px">
+        <div style="font-size:11.5px;color:var(--fg3)">Private - only you can see it</div>
+      </div>
+      <button class="btn primary" id="starttr" disabled style="width:100%;justify-content:center;margin-top:14px">Start transfer</button>
+      <div style="text-align:center;font-size:11.5px;color:var(--fg3);margin-top:8px" id="trhint">Select playlists to copy</div>
+    </div>
+  </div>`;
+  const upd=()=>{const n=$$(".tr-sel.on").length;
+    $("#starttr").disabled=!n;$("#trhint").textContent=n?n+" playlist"+(n>1?"s":"")+" selected":"Select playlists to copy"};
+  $$(".tr-sel").forEach(b=>b.onclick=()=>{b.classList.toggle("on");upd()});
+  $("#starttr").onclick=transferProgress;
+}
+function transferProgress(){
+  let done=0;const total=1742;
+  $("#setbody").innerHTML=`
+  <div class="crumb">Settings &gt; Connections &gt; Transfer from Spotify</div>
+  <div style="display:flex;align-items:center;gap:10px">
+    <b style="font-size:20px;font-family:Figtree,sans-serif;flex:1">Copying Ash | Metal &amp; Breakcore</b>
+    <button class="btn" onclick="transferReview()">Skip to review</button>
+    <button class="btn" onclick="openTransfer()">Cancel</button></div>
+  <div style="color:var(--fg3);font-size:12px;margin:4px 0 14px">Keep listening. The sidebar shows progress.</div>
+  <div class="tr-card">
+    <div style="display:flex;align-items:baseline;gap:10px">
+      <b id="trcount" style="font-family:Figtree,sans-serif;font-size:30px;font-weight:800">0</b>
+      <span style="color:var(--fg3)">of 1,742 - Searched</span>
+      <span style="margin-left:auto;font-size:12px;color:var(--fg3)" id="trnote">reading from Spotify</span></div>
+    <div class="trbar"><i id="trbarfill"></i></div>
+    <div class="steps" id="trsteps">
+      <span class="done">Read from Spotify</span><span class="cur">Search YouTube Music</span>
+      <span>Check doubtful songs</span><span>Create playlist</span></div>
+  </div>
+  <div class="statrow">
+    <div class="stat"><b id="stM">0</b><small>Matched</small></div>
+    <div class="stat look"><b id="stL">0</b><small>Needs a look</small></div>
+    <div class="stat"><b id="stN">0</b><small>Not found yet</small></div>
+    <div class="stat"><b id="stD">0</b><small>Duplicates, added once</small></div>
+  </div>
+  <div class="chips"><button class="chip on">All</button><button class="chip" id="chipM">Matched (0)</button>
+    <button class="chip">Needs a look (0)</button><button class="chip">Not found (0)</button></div>
+  <div class="scroll-x"><div style="min-width:620px" id="trrows"></div></div>`;
+  const rows=[["All Hope Is Gone","Slipknot","All Hope Is Gone","Slipknot - 10th Anniversary","ok"],
+   ["Psychosocial","Slipknot","Psychosocial","Slipknot - All Hope Is Gone","ok"],
+   ["Eye Of The Storm","Watt White","Bullet","Watt White - Dare Anything EP","look"],
+   ["Bury the Light","Casey Edwards","Bury the Light","Casey Edwards - DMC","ok"],
+   ["Vara Asta","Vama Veche","","","none"]];
+  const paintRow=([a,b,c,d,st])=>`<div class="twocol">
+    <div class="tc"><div class="t cover-g"></div><div style="min-width:0"><b>${a}</b><small>${b}</small></div></div>
+    <span class="dots">&gt;</span>
+    <div class="tc">${c?`<div class="t cover-a"></div><div style="min-width:0"><b>${c}</b><small>${d}</small></div>`:`<small style="color:var(--fg3)">searching...</small>`}</div>
+    <span style="font-size:11.5px;color:${st==="ok"?"var(--ok)":"var(--acc-a)"}">${st==="ok"?"Matched":"Needs a look"}</span></div>`;
+  $("#trrows").innerHTML=rows.map(paintRow).join("");
+  const iv=setInterval(()=>{
+    done=Math.min(total,done+118);
+    $("#trcount").textContent=done.toLocaleString("en-US");
+    $("#trbarfill").style.width=(done/total*100).toFixed(1)+"%";
+    const m=Math.round(done*0.978),l=Math.round(done*0.02),n=Math.round(done*0.001);
+    $("#stM").textContent=m;$("#stL").textContent=l;$("#stN").textContent=n;
+    $("#chipM").textContent="Matched ("+m.toLocaleString("en-US")+")";
+    $("#trnote").textContent=done>total*0.6?"checking the doubtful ones":"searching YouTube Music";
+    if(done>=total){clearInterval(iv);$("#trsteps").innerHTML=
+      `<span class="done">Read from Spotify</span><span class="done">Search YouTube Music</span>
+       <span class="done">Check doubtful songs</span><span class="cur">Create playlist</span>`;
+      setTimeout(transferDone,500)}
+  },120);
+}
+function transferDone(){toast("Playlist created: 35 need a look");transferReview()}
+function transferReview(){
+  $("#setbody").innerHTML=`
+  <div class="crumb">Settings &gt; Connections &gt; Transfer from Spotify</div>
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px">
+    <b style="font-size:22px;font-family:Figtree,sans-serif;flex:1">Check tracks (2)</b>
+    <button class="btn" onclick="openTransfer()">All songs</button>
+    <button class="btn primary" onclick="toast('Transfer complete')">Keep current picks for the rest</button></div>
+  <div style="color:var(--fg3);font-size:12px;margin-bottom:14px">These did not match cleanly. Pick the right one, or skip.</div>
+  <div class="tr-grid" style="grid-template-columns:280px 1fr">
+    <div class="tr-card" style="padding:8px">
+      <button class="qrow" style="background:var(--hover)"><div class="t cover-g"></div>
+        <div style="min-width:0"><b>Eye Of The Storm</b><small>Watt White</small></div></button>
+      <button class="qrow"><div class="t cover-d"></div>
+        <div style="min-width:0"><b>Bury the Light</b><small>Casey Edwards</small></div></button>
+    </div>
+    <div class="tr-card">
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">
+        <div class="t cover-g" style="width:52px;height:52px;border-radius:8px"></div>
+        <div><small style="color:var(--fg3);letter-spacing:.6px;font-size:10.5px">ON SPOTIFY - 1 OF 2</small>
+          <b style="display:block;font-size:18px;font-family:Figtree,sans-serif">Eye Of The Storm</b>
+          <small style="color:var(--fg3)">Watt White</small></div>
+        <button class="btn" style="margin-left:auto"><svg class="ic"><use href="#i-search"/></svg>Search YouTube Music</button>
+      </div>
+      ${[["Bullet","Watt White - Dare Anything EP","3:36",true],["Knuckle Up","Watt White - Knuckle Up","3:54",false],
+        ["Eye of the Storm - LYRICS VIDEO","Common Sense","3:28",false]].map(([t,a,d,cur])=>
+        `<button class="qrow" style="${cur?"outline:1px solid var(--acc-a)":""}">
+          <div class="t cover-a"></div><div style="min-width:0"><b>${t}</b><small>${a}</small></div>
+          <span class="pill" style="margin-left:auto">${cur?"CURRENT PICK":"SONG"}</span>
+          <span style="font-size:12px;color:var(--fg2);font-variant-numeric:tabular-nums">${d}</span></button>`).join("")}
+      <div style="display:flex;gap:10px;margin-top:12px">
+        <button class="btn" onclick="toast('Skipped')">Skip this song</button>
+        <button class="btn primary" style="margin-left:auto" onclick="toast('Matched: Bullet')">Keep current pick</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+/* ---------- command palette ---------- */
+const palov=$("#palov"),palinput=$("#palinput"),pallist=$("#pallist");
+let palCur=0;
+function palRender(){
+  const q=palinput.value.toLowerCase();
+  let cur=-1;
+  const items=PAL.filter(([a,b,c])=>a==="sec"||a.toLowerCase().includes(q));
+  pallist.innerHTML=items.map(([a,b,c])=>a==="sec"
+    ?`<div class="pal-sec">${a}</div>`
+    :`<button class="pal-item" data-act="${c}"><svg class="ic"><use href="#${b}"/></svg>${a}</button>`).join("");
+  $$(".pal-item",pallist).forEach((el,i)=>{if(i===0){el.classList.add("cur");cur=0}});
+  palCur=cur;
+}
+function palOpen(){palov.classList.add("on");palinput.value="";palRender();palinput.focus()}
+palinput.oninput=palRender;
+pallist.onclick=e=>{const b=e.target.closest(".pal-item");if(b){palRun(b.dataset.act);palov.classList.remove("on")}};
+function palRun(act){
+  const[kind,arg]=act.split(":");
+  if(kind==="nav")show(arg);
+  else if(kind==="set"){setFs(false);openSet(arg)}
+  else if(kind==="act"){
+    if(arg==="lyrics")$("#lyrbtn").click();
+    if(arg==="queue")$("#queuebtn").click();
+    if(arg==="fs")setFs(!fsOn);
+    if(arg==="dev")$("#devbtn").click();
+    if(arg==="dl")toast("Download queued: 1,742 songs (M7)");
+    if(arg==="theme")setTheme(document.documentElement.dataset.theme==="light"?"dark":"light");
+    if(arg==="accent")cycleAccent();
+  }
+}
+document.addEventListener("keydown",e=>{
+  if(e.ctrlKey&&e.key.toLowerCase()==="k"){e.preventDefault();
+    palov.classList.contains("on")?palov.classList.remove("on"):palOpen();return}
+  if(e.key==="Escape"){
+    if(palov.classList.contains("on"))palov.classList.remove("on");
+    else if(setov.classList.contains("on"))closeOv();
+    else if(devpop.classList.contains("on"))devpop.classList.remove("on");
+    else if(fsOn)setFs(false);
+    else if(panel)setPanel(null);
+    return}
+  if(fsOn&&e.key.toLowerCase()==="q"){$("#fs").classList.toggle("hasq");return}
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  const tag=document.activeElement.tagName;
+  if(tag==="INPUT"||tag==="SELECT"||tag==="TEXTAREA")return;
+  if(e.key.toLowerCase()==="f")setFs(!fsOn);
+  if(e.key.toLowerCase()==="l")$("#lyrbtn").click();
+  if(e.key.toLowerCase()==="q"&&!fsOn)$("#queuebtn").click();
+});
+
+/* ---------- go ---------- */
+setVol(35);
+ensureLoop();
+</script>

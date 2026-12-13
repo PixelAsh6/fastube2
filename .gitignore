@@ -1,0 +1,28 @@
+# Build output
+target/
+perf-out/
+
+# Agent and editor dirs (machine shield: also in the global gitignore)
+.claude/
+.ai/
+.opencode/
+.agents/
+.idea/
+.vscode/
+
+# Secrets and local config
+.env
+.env.*
+
+# OS junk
+Thumbs.db
+desktop.ini
+
+# Internal docs: keep README only (Rule 8.3.4)
+*.md
+!README.md
+!*/README.md
+
+# Reference material and downloaded tools stay out of the repo
+reference/
+tools/bin/

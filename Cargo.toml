@@ -1,0 +1,20 @@
+[workspace]
+resolver = "2"
+members = ["crates/spike"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+
+# Spike builds stay thin-LTO for speed; the release polish (fat LTO) lands in M11.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+# Keep dev builds of heavy deps usable.
+[profile.dev.package."*"]
+opt-level = 2
