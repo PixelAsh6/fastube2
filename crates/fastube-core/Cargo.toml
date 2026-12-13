@@ -9,3 +9,9 @@ description = "FasTUBE core: models, settings, InnerTube client, stream resolver
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# EJS solver: rquickjs bundles QuickJS-NG C (MIT), pregenerated bindings for windows-msvc.
+rquickjs = "0.15"
+# Blocking HTTP for engine threads (rustls, no openssl).
+ureq = { version = "2", features = ["json", "gzip", "tls"] }
+base64 = "0.22"
+sha2 = "0.10"
