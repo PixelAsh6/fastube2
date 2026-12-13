@@ -10,11 +10,46 @@ mod views;
 
 use appview::{AppView, WINDOW_MIN, WINDOW_START, key_bindings};
 use assets::Assets;
+use fastube_audio::AudioEngine;
 use gpui::{
     App, AppContext, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, point, px, size,
 };
 use gpui_kit::{application, init, open_window};
 use std::borrow::Cow;
+use std::path::PathBuf;
+
+const AUDIO_EXTS: [&str; 7] = ["m4a", "mp3", "flac", "wav", "opus", "ogg", "webm"];
+
+/// `--file <path>`: a file, or a folder whose audio files play in order (M2 golden path).
+fn audio_playlist_from_args() -> Vec<PathBuf> {
+    let mut args = std::env::args().skip(1);
+    let mut out = Vec::new();
+    while let Some(a) = args.next() {
+        if a != "--file" {
+            continue;
+        }
+        let Some(p) = args.next() else { break };
+        let path = PathBuf::from(p);
+        if path.is_dir() {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(&path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| AUDIO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+                })
+                .collect();
+            files.sort();
+            out.extend(files);
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
 
 fn main() {
     application().with_assets(Assets).run(|cx: &mut App| {
@@ -37,7 +72,21 @@ fn main() {
             window_min_size: Some(size(px(WINDOW_MIN.0), px(WINDOW_MIN.1))),
             ..Default::default()
         };
-        open_window(opts, cx, |window, cx| cx.new(|cx| AppView::new(window, cx)))
-            .detach_and_log_err(cx);
+        let playlist = audio_playlist_from_args();
+        let audio = if playlist.is_empty() {
+            None
+        } else {
+            match AudioEngine::new() {
+                Ok(pair) => Some(pair),
+                Err(e) => {
+                    eprintln!("audio engine unavailable: {e}");
+                    None
+                }
+            }
+        };
+        open_window(opts, cx, |window, cx| {
+            cx.new(|cx| AppView::new(window, cx, audio, playlist))
+        })
+        .detach_and_log_err(cx);
     });
 }

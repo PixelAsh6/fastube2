@@ -1739,6 +1739,7 @@ dependencies = [
 name = "fastube-ui"
 version = "0.1.0"
 dependencies = [
+ "fastube-audio",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-macros",

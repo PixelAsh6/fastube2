@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 # Locked lineage, see crates/spike history and HANDOVER.md. Never add crates.io gpui 0.3.0.
 gpui-kit = { version = "=0.13.0", default-features = true }
+fastube-audio = { path = "../fastube-audio" }
 gpui-pre = { version = "=0.3.16" }
 gpui-pre-platform = { version = "=0.3.16" }
 gpui-pre-macros = { version = "=0.3.16" }

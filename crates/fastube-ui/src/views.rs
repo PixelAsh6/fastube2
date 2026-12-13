@@ -464,14 +464,14 @@ impl AppView {
 
     pub fn player_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
-        let pos = self.clock.position();
-        let dur = self.clock.dur;
-        let white = rgba(0xFFFFFFFF);
-        let play_icon = if self.clock.playing() {
-            "pause"
+        let (pos, dur) = self.audio_pos_dur();
+        let playing = if self.audio_active() {
+            self.audio_playing()
         } else {
-            "play"
+            self.clock.playing()
         };
+        let white = rgba(0xFFFFFFFF);
+        let play_icon = if playing { "pause" } else { "play" };
 
         div()
             .h(px(88.))
@@ -513,7 +513,7 @@ impl AppView {
                                     .cursor_pointer()
                                     .hover(|s| s.bg(rgba(0xFFFFFF26)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.clock.seek(dur * (i as f64 + 0.5) / 24.);
+                                        this.audio_seek_frac((i as f64 + 0.5) / 24.);
                                         cx.notify();
                                     }))
                             })
@@ -598,7 +598,7 @@ impl AppView {
                                 "skip-back",
                                 false,
                                 cx.listener(|this, _, _, cx| {
-                                    this.clock.seek(0.);
+                                    this.audio_seek_frac(0.);
                                     cx.notify();
                                 }),
                             ))
@@ -614,7 +614,7 @@ impl AppView {
                                     .justify_center()
                                     .text_color(rgb(0x111111))
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.clock.toggle();
+                                        this.audio_toggle();
                                         cx.notify();
                                     }))
                                     .child(ic(play_icon, 18., rgba(0x111111FF))),
@@ -657,6 +657,7 @@ impl AppView {
                                 false,
                                 cx.listener(|this, _, _, cx| {
                                     this.muted = !this.muted;
+                                    this.audio_push_gain();
                                     cx.notify();
                                 }),
                             ))
@@ -691,6 +692,7 @@ impl AppView {
                                                             move |this, _, _, cx| {
                                                                 this.volume =
                                                                     ((i + 1) * 100 / 12) as i32;
+                                                                this.audio_push_gain();
                                                                 cx.notify();
                                                             },
                                                         ))

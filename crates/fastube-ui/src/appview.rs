@@ -3,12 +3,15 @@
 use crate::palette_cmd::Cmd;
 use crate::state::{Clock, Route, Toast, history_push};
 use crate::theme::{Accent, Theme, ThemeMode};
+use fastube_audio::{AudioEngine, Event as AudioEvent};
 use gpui::prelude::*;
 use gpui::{
     App, Context, Entity, KeyBinding, Render, Window, actions, div, linear_color_stop,
     linear_gradient,
 };
 use gpui_kit::component::input::InputState;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 actions!(fastube, [OpenPalette, CloseOverlay]);
@@ -23,8 +26,12 @@ pub struct AppView {
     pub accent_anim: Option<(Instant, u32, u32)>,
     // shell
     pub folded: bool,
-    // playback (demo clock; the real engine lands in M2)
+    // playback (demo clock; the real engine replaces it when --file is passed)
     pub clock: Clock,
+    pub audio: Option<AudioEngine>,
+    pub audio_rx: Option<Receiver<AudioEvent>>,
+    pub audio_playlist: Vec<PathBuf>,
+    pub audio_idx: usize,
     pub volume: i32,
     pub muted: bool,
     pub shuffle: bool,
@@ -46,14 +53,24 @@ pub struct AppView {
 }
 
 impl AppView {
-    pub fn new(window: &mut Window, cx: &mut App) -> Self {
+    pub fn new(
+        window: &mut Window,
+        cx: &mut App,
+        audio: Option<(AudioEngine, Receiver<AudioEvent>)>,
+        playlist: Vec<PathBuf>,
+    ) -> Self {
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find in this list"));
         let pal_input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search pages, settings, playlists and actions")
         });
-        Self {
+        let (audio, audio_rx) = match audio {
+            Some((eng, rx)) => (Some(eng), Some(rx)),
+            None => (None, None),
+        };
+        let first_track = playlist.first().cloned();
+        let view = Self {
             history: vec![Route::Home],
             hist_pos: 0,
             mode: ThemeMode::Dark,
@@ -61,6 +78,10 @@ impl AppView {
             accent_anim: None,
             folded: false,
             clock: Clock::new(664., 48.5),
+            audio,
+            audio_rx,
+            audio_playlist: playlist,
+            audio_idx: 0,
             volume: 35,
             muted: false,
             shuffle: false,
@@ -77,6 +98,100 @@ impl AppView {
             search,
             filter,
             pal_input,
+        };
+        // M2 golden path: --file <path-or-folder> opens the first track immediately.
+        if let Some(eng) = view.audio.as_ref()
+            && let Some(first) = first_track
+            && let Err(e) = eng.open_file(&first)
+        {
+            eprintln!("open {}: {e}", first.display());
+        }
+        view
+    }
+
+    // ---------- M2 engine helpers ----------
+
+    pub fn audio_active(&self) -> bool {
+        self.audio.is_some()
+    }
+
+    pub fn audio_playing(&self) -> bool {
+        self.audio.as_ref().is_some_and(|e| e.playing())
+    }
+
+    /// (position, duration) from the engine; falls back to the demo clock.
+    pub fn audio_pos_dur(&self) -> (f64, f64) {
+        match self.audio.as_ref() {
+            Some(eng) => {
+                let dur = eng.duration_secs();
+                (eng.position_secs(), if dur > 0.0 { dur } else { 1.0 })
+            }
+            None => (self.clock.position(), self.clock.dur),
+        }
+    }
+
+    pub fn audio_toggle(&mut self) {
+        if let Some(eng) = self.audio.as_ref() {
+            if eng.playing() {
+                eng.pause();
+            } else {
+                eng.play();
+            }
+        } else {
+            self.clock.toggle();
+        }
+    }
+
+    pub fn audio_seek_frac(&mut self, frac: f64) {
+        let (_, dur) = self.audio_pos_dur();
+        match self.audio.as_ref() {
+            Some(eng) => eng.seek_secs(dur * frac.clamp(0., 1.)),
+            None => self.clock.seek(dur * frac.clamp(0., 1.)),
+        }
+    }
+
+    /// Pushes volume/mute state to the engine after any change.
+    pub fn audio_push_gain(&mut self) {
+        if let Some(eng) = self.audio.as_ref() {
+            eng.set_volume(self.volume as f32 / 100.0);
+            eng.set_muted(self.muted);
+        }
+    }
+
+    /// TrackEnded: advance in the --file playlist or stop.
+    pub fn audio_advance(&mut self) {
+        let Some(eng) = self.audio.as_ref() else {
+            return;
+        };
+        let next = self.audio_idx + 1;
+        if next < self.audio_playlist.len() {
+            let path = self.audio_playlist[next].clone();
+            match eng.open_file(&path) {
+                Ok(()) => {
+                    self.audio_idx = next;
+                    self.toast(format!("Playing {}", track_label(&path)));
+                }
+                Err(e) => self.toast(format!("Open failed: {e}")),
+            }
+        } else {
+            eng.pause();
+            self.toast("Playlist finished");
+        }
+    }
+
+    /// Drains engine events (call each render while audio is active).
+    fn drain_audio_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.audio_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                AudioEvent::TrackEnded => self.audio_advance(),
+                AudioEvent::DecodeFailed(e) => self.toast(format!("Decode error: {e}")),
+            }
         }
     }
 
@@ -186,6 +301,12 @@ fn mix_u32(from: u32, to: u32, t: f32) -> u32 {
     (ch(0) << 16) | (ch(1) << 8) | ch(2)
 }
 
+fn track_label(path: &std::path::Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
+}
+
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
@@ -253,7 +374,14 @@ impl Render for AppView {
             })
             .child(self.toasts());
 
-        if self.clock.playing() || !self.accent_settled() || self.toast_alive() {
+        if self.audio_active() {
+            self.drain_audio_events();
+        }
+        if self.clock.playing()
+            || self.audio_playing()
+            || !self.accent_settled()
+            || self.toast_alive()
+        {
             window.request_animation_frame();
         }
 
