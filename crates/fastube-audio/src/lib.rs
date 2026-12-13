@@ -3,4 +3,10 @@
 // with the smart-switch modifier), samples-based position clock, queue model.
 // Modules land in build order per HANDOVER.md M2 step plan.
 
+pub mod clock;
 pub mod decode;
+pub mod device;
+pub mod engine;
+pub mod ring;
+
+pub use engine::{AudioEngine, Event};
