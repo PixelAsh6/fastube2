@@ -251,7 +251,7 @@ fn box_range(buf: &[u8], start: usize) -> Option<(usize, usize, usize)> {
     Some((start + 4, cs, end))
 }
 
-fn find_box<'a>(buf: &'a [u8], range: (usize, usize), kind: &[u8; 4]) -> Option<(usize, usize)> {
+fn find_box(buf: &[u8], range: (usize, usize), kind: &[u8; 4]) -> Option<(usize, usize)> {
     let mut pos = range.0;
     while pos + 8 <= range.1 {
         let (type_pos, cs, end) = box_range(buf, pos)?;
