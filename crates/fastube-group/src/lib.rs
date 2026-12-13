@@ -186,14 +186,7 @@ impl RoomState {
                 from.to_string(),
                 "guests cannot push snapshots",
             )],
-            _ => vec![Effect::Reject(
-                from.to_string(),
-                if may_add {
-                    "not allowed to control"
-                } else {
-                    "not allowed"
-                },
-            )],
+            _ => vec![Effect::Reject(from.to_string(), "not allowed")],
         }
     }
 
