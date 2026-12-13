@@ -52,9 +52,20 @@ pub fn get_range(url: &str, start: u64, len: u64) -> Result<Vec<u8>, String> {
 }
 
 pub fn post_json(url: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
-    let resp = agent()
-        .post(url)
-        .set("Content-Type", "application/json")
+    post_json_auth(url, body, &[])
+}
+
+/// post_json with extra request headers (Cookie / Authorization for signed-in requests).
+pub fn post_json_auth(
+    url: &str,
+    body: &serde_json::Value,
+    headers: &[(&str, &str)],
+) -> Result<serde_json::Value, String> {
+    let mut req = agent().post(url).set("Content-Type", "application/json");
+    for (name, value) in headers {
+        req = req.set(name, value);
+    }
+    let resp = req
         .send_json(body.clone())
         .map_err(|e| format!("post {url}: {e}"))?;
     resp.into_json::<serde_json::Value>()

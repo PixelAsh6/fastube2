@@ -15,3 +15,12 @@ rquickjs = "0.15"
 ureq = { version = "2", features = ["json", "gzip", "tls"] }
 base64 = "0.22"
 sha2 = "0.10"
+# SAPISIDHASH signing (YouTube web scheme uses SHA-1 by spec).
+sha1 = "0.10"
+# Session cookies wipe on drop (Rule 26).
+zeroize = "1"
+# Credential Manager vault (CredWriteW / CredReadW / CredDeleteW).
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Security_Credentials",
+] }

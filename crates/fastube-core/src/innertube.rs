@@ -1,11 +1,48 @@
-// InnerTube WEB_REMIX client: player / search / next, anonymous (cookie-less per the M3
-// decision). Endpoints and body shapes per the December 2026 research in HANDOVER.md.
+// InnerTube WEB_REMIX client: player / search / next / browse, anonymous or signed in
+// (cookies + SAPISIDHASH when a session is present). Endpoint shapes per the December
+// 2026 research in HANDOVER.md.
 
+use crate::auth::{Auth, YT_MUSIC_ORIGIN};
 use crate::http;
 use crate::models::{SearchResults, TrackMeta};
 use crate::ytcfg;
+use std::sync::RwLock;
 
 const HOST: &str = "https://music.youtube.com/youtubei/v1";
+
+/// Process-wide session (sign-in/sign-out swaps it). None = anonymous.
+static SESSION: RwLock<Option<Auth>> = RwLock::new(None);
+
+pub fn set_session(auth: Option<Auth>) {
+    *SESSION.write().expect("session lock") = auth;
+}
+
+/// Clones the session for one request; None = anonymous.
+fn session() -> Option<Auth> {
+    SESSION.read().expect("session lock").clone()
+}
+
+/// POST an InnerTube endpoint, signing the request when a session exists.
+fn post(name: &str, body: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let url = endpoint(name);
+    match session() {
+        Some(auth) => {
+            // Per-request header copies are transient; the stored values stay zeroized.
+            let (cookie, authorization) = auth.headers(YT_MUSIC_ORIGIN);
+            http::post_json_auth(
+                &url,
+                body,
+                &[
+                    ("Cookie", cookie.as_str()),
+                    ("Authorization", authorization.as_str()),
+                    ("Origin", YT_MUSIC_ORIGIN),
+                    ("X-Origin", YT_MUSIC_ORIGIN),
+                ],
+            )
+        }
+        None => http::post_json(&url, body),
+    }
+}
 
 fn context() -> serde_json::Value {
     let cfg = ytcfg::get();
@@ -36,7 +73,7 @@ pub fn player(video_id: &str) -> Result<serde_json::Value, String> {
         "contentCheckOk": true,
         "racyCheckOk": true,
     });
-    let value = http::post_json(&endpoint("player"), &body)?;
+    let value = post("player", &body)?;
     if let Some(status) = value.get("playabilityStatus").and_then(|s| s.get("status"))
         && status.as_str() != Some("OK")
     {
@@ -68,7 +105,7 @@ pub fn search_songs(query: &str) -> Result<SearchResults, String> {
         "params": "EgWKAQII",
         "context": context(),
     });
-    let value = http::post_json(&endpoint("search"), &body)?;
+    let value = post("search", &body)?;
     Ok(parse_search(&value))
 }
 
@@ -77,7 +114,7 @@ pub fn next_queue(video_id: &str) -> Result<serde_json::Value, String> {
         "videoId": video_id,
         "context": context(),
     });
-    http::post_json(&endpoint("next"), &body)
+    post("next", &body)
 }
 
 /// Anonymous home feed: titled carousels of songs / playlists.
@@ -86,7 +123,7 @@ pub fn browse_home() -> Result<Vec<crate::models::HomeSection>, String> {
         "browseId": "FEmusic_home",
         "context": context(),
     });
-    let value = http::post_json(&endpoint("browse"), &body)?;
+    let value = post("browse", &body)?;
     Ok(parse_home(&value))
 }
 
@@ -96,7 +133,7 @@ pub fn browse_playlist(playlist_id: &str) -> Result<crate::models::PlaylistPage,
         "browseId": playlist_id,
         "context": context(),
     });
-    let value = http::post_json(&endpoint("browse"), &body)?;
+    let value = post("browse", &body)?;
     Ok(parse_playlist(playlist_id, &value))
 }
 

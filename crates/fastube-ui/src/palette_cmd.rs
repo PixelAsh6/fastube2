@@ -493,8 +493,9 @@ impl AppView {
             )
     }
 
-    fn account_settings(&self, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn account_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
+        let signed_in = self.signed_in;
         div().flex().flex_col().gap(px(12.))
             .child(div().text_size(px(13.)).text_color(t.fg3()).child("Settings > Account"))
             .child(
@@ -513,12 +514,49 @@ impl AppView {
                     )
                     .child(
                         div().flex_1().min_w_0().flex().flex_col()
-                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.fg()).child("Sign in"))
+                            .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(t.fg()).child(
+                                if signed_in { "Signed in with Google" } else { "Sign in" },
+                            ))
                             .child(
                                 div().text_size(px(12.)).text_color(t.fg3()).child(
-                                    "Your home feed, library and likes come from your YouTube account. The session cookie is stored encrypted in Windows Credential Manager (M4).",
+                                    if signed_in {
+                                        "Your home feed, library and likes come from your YouTube account. The session cookie is stored encrypted in Windows Credential Manager."
+                                    } else {
+                                        "Your home feed, library and likes come from your YouTube account. The session cookie is stored encrypted in Windows Credential Manager; a sign-in window opens in a separate browser view."
+                                    },
                                 ),
                             ),
+                    )
+                    .child(
+                        div()
+                            .id(if signed_in { "btn-signout" } else { "btn-signin" })
+                            .cursor_pointer()
+                            .px(px(16.))
+                            .py(px(8.))
+                            .rounded(px(18.))
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .when(signed_in, |s| {
+                                s.bg(t.surface())
+                                    .border_1()
+                                    .border_color(t.line())
+                                    .text_color(t.fg2())
+                                    .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
+                            })
+                            .when(!signed_in, |s| {
+                                s.bg(t.accent_a())
+                                    .text_color(rgb(0x101014))
+                                    .hover(|s| s.opacity(0.92))
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.signed_in {
+                                    this.sign_out();
+                                } else {
+                                    this.start_signin();
+                                }
+                                cx.notify();
+                            }))
+                            .child(if signed_in { "Sign out" } else { "Sign in with Google" }),
                     ),
             )
     }

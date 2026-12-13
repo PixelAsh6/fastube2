@@ -24,6 +24,8 @@ pub type FeedItem = (fastube_core::TrackMeta, Option<Vec<u8>>);
 pub type FeedSection = (String, Vec<FeedItem>);
 pub type FeedEvent = Result<Vec<FeedSection>, String>;
 pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
+/// Ok(true) = signed in, Ok(false) = cancelled, Err = helper failed.
+pub type SigninEvent = Result<bool, String>;
 
 /// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
 pub struct ResolveChannels {
@@ -33,6 +35,7 @@ pub struct ResolveChannels {
     pub search: (Sender<SearchEvent>, Receiver<SearchEvent>),
     pub feed: (Sender<FeedEvent>, Receiver<FeedEvent>),
     pub playlist: (Sender<PlaylistEvent>, Receiver<PlaylistEvent>),
+    pub signin: (Sender<SigninEvent>, Receiver<SigninEvent>),
 }
 
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
@@ -76,6 +79,9 @@ pub struct AppView {
     pub playlist_rx: Option<Receiver<PlaylistEvent>>,
     pub playlist_page: Option<fastube_core::PlaylistPage>,
     pub playlist_loading: bool,
+    pub signin_tx: Option<Sender<SigninEvent>>,
+    pub signin_rx: Option<Receiver<SigninEvent>>,
+    pub signed_in: bool,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
     pub smtc_btns: Option<Receiver<SmtcButton>>,
@@ -136,6 +142,7 @@ impl AppView {
             search: (search_tx, search_rx),
             feed: (feed_tx, feed_rx),
             playlist: (playlist_tx, playlist_rx),
+            signin: (signin_tx, signin_rx),
         } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
@@ -173,6 +180,17 @@ impl AppView {
         } else {
             None
         };
+        // Restore the YouTube session from the Credential Manager vault (signed-in mode).
+        let signed_in = match fastube_core::secrets::load() {
+            Ok(Some(header)) => match fastube_core::Auth::from_cookie_header(&header) {
+                Some(auth) => {
+                    fastube_core::innertube::set_session(Some(auth));
+                    true
+                }
+                None => false,
+            },
+            _ => false,
+        };
         let mut view = Self {
             history: vec![Route::Home],
             hist_pos: 0,
@@ -200,6 +218,9 @@ impl AppView {
             playlist_tx: Some(playlist_tx),
             playlist_rx: Some(playlist_rx),
             playlist_page: None,
+            signin_tx: Some(signin_tx),
+            signin_rx: Some(signin_rx),
+            signed_in,
             playlist_loading: false,
             hotkey_rx: Some(hotkey_rx),
             smtc_btns,
@@ -541,6 +562,100 @@ impl AppView {
         }
         for (url, bytes) in covers {
             self.art.store_url_bytes(&url, &bytes);
+        }
+    }
+
+    /// Spawns the WebView2 sign-in child; its stdout cookie line lands in the vault
+    /// on the worker thread and comes back as a SigninEvent.
+    pub fn start_signin(&mut self) {
+        let Some(signin_tx) = self.signin_tx.clone() else {
+            return;
+        };
+        let exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("fastube-signin.exe")));
+        let Some(exe) = exe else {
+            self.toast("Sign-in helper missing");
+            return;
+        };
+        self.toast("Opening the sign-in window...");
+        std::thread::Builder::new()
+            .name("fastube-signin-run".into())
+            .spawn(move || {
+                use std::io::{BufRead, BufReader};
+                use std::process::{Command, Stdio};
+                let mut child = match Command::new(&exe)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    Ok(c) => c,
+                    Err(e) => {
+                        signin_tx.send(Err(format!("signin helper: {e}"))).ok();
+                        return;
+                    }
+                };
+                // One JSON line {"cookie": "n=v; ..."} or nothing (cancelled).
+                let outcome = if let Some(stdout) = child.stdout.take() {
+                    let mut reader = BufReader::new(stdout);
+                    let mut line = String::new();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => Ok(false),
+                        Ok(_) => match serde_json::from_str::<serde_json::Value>(line.trim())
+                            .ok()
+                            .and_then(|v| {
+                                v.get("cookie").and_then(|c| c.as_str()).map(String::from)
+                            }) {
+                            Some(header) => {
+                                fastube_core::innertube::set_session(
+                                    fastube_core::Auth::from_cookie_header(&header),
+                                );
+                                match fastube_core::secrets::store(&header) {
+                                    Ok(()) => Ok(true),
+                                    Err(e) => Err(e),
+                                }
+                            }
+                            None => Err("no cookie in helper output".to_string()),
+                        },
+                    }
+                } else {
+                    Ok(false)
+                };
+                let _ = child.wait();
+                let _ = signin_tx.send(outcome);
+            })
+            .ok();
+    }
+
+    /// Removes the stored session everywhere.
+    pub fn sign_out(&mut self) {
+        fastube_core::innertube::set_session(None);
+        match fastube_core::secrets::clear() {
+            Ok(()) => {
+                self.signed_in = false;
+                self.toast("Signed out");
+            }
+            Err(e) => self.toast(format!("Sign out failed: {e}")),
+        }
+    }
+
+    /// Drains the sign-in child outcome.
+    fn drain_signin_events(&mut self) {
+        let mut events = Vec::new();
+        if let Some(rx) = self.signin_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(true) => {
+                    self.signed_in = true;
+                    self.toast("Signed in to YouTube");
+                }
+                Ok(false) => {} // window closed without a session
+                Err(e) => self.toast(format!("Sign in failed: {e}")),
+            }
         }
     }
 
@@ -1005,6 +1120,7 @@ impl Render for AppView {
         self.drain_feed_events();
         self.drain_playlist_events();
         self.drain_cover_events();
+        self.drain_signin_events();
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();

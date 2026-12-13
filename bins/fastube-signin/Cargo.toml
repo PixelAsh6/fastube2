@@ -1,0 +1,13 @@
+[package]
+name = "fastube-signin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "FasTUBE sign-in child: captures the YouTube session cookie via WebView2"
+
+[dependencies]
+serde_json = "1"
+# Event loop + WebView2 hosting (both MIT OR Apache-2.0, tauri-org maintained).
+tao = "0.38"
+wry = "0.58"
