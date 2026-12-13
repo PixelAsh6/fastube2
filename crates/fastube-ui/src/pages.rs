@@ -6,8 +6,7 @@ use crate::appview::AppView;
 use crate::state::{MOODS, Route, tracks};
 use gpui::prelude::*;
 use gpui::{
-    Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative, rgb, rgba,
-    uniform_list,
+    Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, rgb, rgba, uniform_list,
 };
 
 type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>;
@@ -59,48 +58,6 @@ impl AppView {
             .child(label)
     }
 
-    fn mix_row(&self, i: usize, title: &'static str, sub: String, on: OnClick) -> impl IntoElement {
-        let t = self.theme();
-        let art = [
-            0x1d4e89u32,
-            0x6d1a1a,
-            0x1a3a1a,
-            0x2b1a4d,
-            0x4d3800,
-            0x111111,
-            0x560a0a,
-            0x0b3d3b,
-        ][i % 8];
-        div()
-            .id(ElementId::NamedInteger("mix".into(), i as u64))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .w(relative(0.5))
-            .min_w(px(280.))
-            .px(px(8.))
-            .py(px(5.))
-            .rounded(px(8.))
-            .hover(move |s| s.bg(t.hover()))
-            .on_click(on)
-            .child(art_swatch(art, 38., 6.))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(t.fg())
-                            .truncate()
-                            .child(title),
-                    )
-                    .child(div().text_size(px(11.5)).text_color(t.fg3()).child(sub)),
-            )
-    }
-
     fn card(&self, i: usize, title: &'static str, sub: String, on: OnClick) -> impl IntoElement {
         let t = self.theme();
         let art = [
@@ -145,7 +102,6 @@ impl AppView {
     }
 
     pub fn home(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme();
         div()
             .p(px(24.))
             .flex()
@@ -217,12 +173,14 @@ impl AppView {
                             .w_full()
                             .aspect_ratio(1.0)
                             .rounded(px(8.))
-                            .overflow_hidden(),
+                            .overflow_hidden()
+                            .into_any_element(),
                         None => div()
                             .w_full()
                             .aspect_ratio(1.0)
                             .rounded(px(8.))
-                            .bg(rgb(0x0F3B52)),
+                            .bg(rgb(0x0F3B52))
+                            .into_any_element(),
                     })
                     .child(
                         div()
@@ -240,75 +198,6 @@ impl AppView {
                             .child(artist),
                     )
             }))
-    }
-
-    #[allow(dead_code)]
-    fn old_home_fixture(&self, _cx: &mut Context<Self>) -> impl IntoElement {
-        let mixes = [
-            ("Medusa", "Aerozen - 2.2M plays"),
-            ("Desire", "Morris - 21M plays"),
-        ];
-        let t = self.theme();
-        div()
-            .child(self.section_title("Song mixes"))
-            .child(
-                div().flex().flex_wrap().gap(px(6.)).children(
-                    mixes
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (a, b))| {
-                            self.mix_row(i, a, b.to_string(), Box::new(|_, _, _| {}))
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )
-            .child(
-                div()
-                    .mt(px(14.))
-                    .flex()
-                    .items_end()
-                    .justify_between()
-                    .child(self.section_title("Listen again"))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(t.fg3())
-                            .child("horizontal shelf (scroll) lands with M4 data"),
-                    ),
-            )
-            .child(
-                div().flex().flex_row().gap(px(14.)).children(
-                    covers
-                        .iter()
-                        .enumerate()
-                        .map(|(i, (a, b))| {
-                            let on = cx.listener(|this, _, _, cx| {
-                                this.navigate(Route::Playlist);
-                                cx.notify();
-                            });
-                            self.card(i, a, b.to_string(), Box::new(on))
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )
-            .child(self.section_title("Covers and remixes"))
-            .child(
-                div().flex().flex_wrap().gap(px(6.)).children(
-                    mixes
-                        .iter()
-                        .rev()
-                        .enumerate()
-                        .map(|(i, (a, b))| {
-                            let slot = 8 + i;
-                            let on = cx.listener(move |this, _, _, cx| {
-                                this.play_local_slot(slot);
-                                cx.notify();
-                            });
-                            self.mix_row(i + 8, a, b.to_string(), Box::new(on))
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )
     }
 
     pub fn explore(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

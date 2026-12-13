@@ -23,10 +23,6 @@ impl ArtCache {
         self.get_inner(path, false)
     }
 
-    pub fn get_or_reload(&self, path: &Path) -> Option<Arc<RenderImage>> {
-        self.get_inner(path, true)
-    }
-
     fn get_inner(&self, path: &Path, force: bool) -> Option<Arc<RenderImage>> {
         let mut map = self.map.lock().expect("art cache mutex");
         if !force {

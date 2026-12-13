@@ -623,12 +623,14 @@ impl AppView {
                                         .size(px(54.))
                                         .flex_none()
                                         .rounded(px(8.))
-                                        .overflow_hidden(),
+                                        .overflow_hidden()
+                                        .into_any_element(),
                                     None => div()
                                         .size(px(54.))
                                         .flex_none()
                                         .rounded(px(8.))
-                                        .bg(rgb(0x0F3B52)),
+                                        .bg(rgb(0x0F3B52))
+                                        .into_any_element(),
                                 }
                             })
                             .child({
