@@ -1,0 +1,15 @@
+[package]
+name = "fastube-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "FasTUBE audio core: decode, device management, transitions, clock, queue model"
+
+[dependencies]
+cpal = "0.18.2"
+symphonia = { version = "0.6.1", features = ["aac", "isomp4"] }
+# symphonia 0.6 has no native opus decoder; the adapter bundles libopus (BSD-3 via opusic-sys).
+symphonia-adapter-libopus = "0.3.0"
+ringbuf = "0.6.0"
+rubato = "5.1.1"

@@ -1,0 +1,6 @@
+// fastube-audio: UI-free audio core. Decode (symphonia 0.6), device management (cpal 0.18),
+// ring-buffered decode-ahead, transition mixer (gapless / equal-power / linear / smart fade
+// with the smart-switch modifier), samples-based position clock, queue model.
+// Modules land in build order per HANDOVER.md M2 step plan.
+
+pub mod decode;
