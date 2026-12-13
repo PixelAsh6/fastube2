@@ -9,7 +9,7 @@ mod state;
 mod theme;
 mod views;
 
-use appview::{AppView, WINDOW_MIN, WINDOW_START, key_bindings};
+use appview::{AppView, ResolveChannels, WINDOW_MIN, WINDOW_START, key_bindings};
 use assets::Assets;
 use fastube_audio::AudioEngine;
 use gpui::{
@@ -155,9 +155,11 @@ fn main() {
                     audio,
                     playlist,
                     hotkey_rx,
-                    resolver,
-                    (resolve_tx, resolve_rx),
-                    (cover_tx, cover_rx),
+                    appview::ResolveChannels {
+                        resolver,
+                        resolve: (resolve_tx, resolve_rx),
+                        covers: (cover_tx, cover_rx),
+                    },
                 )
             })
         })

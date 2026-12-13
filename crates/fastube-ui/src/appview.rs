@@ -16,6 +16,16 @@ use std::time::{Duration, Instant};
 
 actions!(fastube, [OpenPalette, CloseOverlay, SwitchOutputAB]);
 
+pub type ResolveEvent = Result<fastube_core::StreamInfo, String>;
+pub type CoverEvent = (String, Vec<u8>);
+
+/// Everything the M3 resolver needs to talk back to the UI, created in main and handed in.
+pub struct ResolveChannels {
+    pub resolver: Option<std::sync::Arc<fastube_core::Resolver>>,
+    pub resolve: (Sender<ResolveEvent>, Receiver<ResolveEvent>),
+    pub covers: (Sender<CoverEvent>, Receiver<CoverEvent>),
+}
+
 /// How an open should hand the transition engine: a user-initiated switch may crossfade,
 /// an end-of-track auto-advance must not fade in from a drained ring.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -42,10 +52,10 @@ pub struct AppView {
     pub audio_idx: usize,
     // M3 YouTube resolver: thread-side resolve jobs, results + covers back via channels
     pub resolver: Option<std::sync::Arc<fastube_core::Resolver>>,
-    pub resolve_tx: Option<Sender<Result<fastube_core::StreamInfo, String>>>,
-    pub resolve_rx: Option<Receiver<Result<fastube_core::StreamInfo, String>>>,
-    pub cover_tx: Option<Sender<(String, Vec<u8>)>>,
-    pub cover_rx: Option<Receiver<(String, Vec<u8>)>>,
+    pub resolve_tx: Option<Sender<ResolveEvent>>,
+    pub resolve_rx: Option<Receiver<ResolveEvent>>,
+    pub cover_tx: Option<Sender<CoverEvent>>,
+    pub cover_rx: Option<Receiver<CoverEvent>>,
     pub current_stream: Option<fastube_core::StreamInfo>,
     pub hotkey_rx: Option<Receiver<()>>,
     // SMTC: OS transport buttons + push throttles (timeline every 5 s per MS guidance)
@@ -98,13 +108,13 @@ impl AppView {
         audio: Option<(AudioEngine, Receiver<AudioEvent>)>,
         playlist: Vec<PathBuf>,
         hotkey_rx: Receiver<()>,
-        resolver: Option<std::sync::Arc<fastube_core::Resolver>>,
-        (resolve_tx, resolve_rx): (
-            Sender<Result<fastube_core::StreamInfo, String>>,
-            Receiver<Result<fastube_core::StreamInfo, String>>,
-        ),
-        (cover_tx, cover_rx): (Sender<(String, Vec<u8>)>, Receiver<(String, Vec<u8>)>),
+        resolve: ResolveChannels,
     ) -> Self {
+        let ResolveChannels {
+            resolver,
+            resolve: (resolve_tx, resolve_rx),
+            covers: (cover_tx, cover_rx),
+        } = resolve;
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Search songs, albums, artists"));
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Find in this list"));
