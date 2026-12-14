@@ -306,13 +306,6 @@ impl AppView {
 }
 
 /// One "Up next" row snapshot (art resolved from the cache at snapshot time).
-struct QueueRow {
-    title: String,
-    line2: String,
-    dur: String,
-    current: bool,
-    art: Option<std::sync::Arc<gpui::RenderImage>>,
-}
 
 struct QueueRow {
     title: String,
@@ -405,4 +398,42 @@ fn queue_row(
                     .child(ic("x", 12., t.fg3())),
             )
         })
+}
+
+fn lyric_row(
+    i: usize,
+    text: &str,
+    start: f64,
+    active: bool,
+    view: gpui::Entity<AppView>,
+) -> impl IntoElement + use<> {
+    let text = text.to_string();
+    let view = view.clone();
+    div()
+        .id(ElementId::NamedInteger("lyr".into(), i as u64))
+        .cursor_pointer()
+        .px(px(10.))
+        .py(px(7.))
+        .rounded(px(8.))
+        .hover(|s| s.bg(rgba(0xFFFFFF12)))
+        .when(active, |s| {
+            s.text_color(rgb(0xFFFFFF))
+                .text_size(px(16.))
+                .font_weight(FontWeight::SEMIBOLD)
+        })
+        .when(!active, |s| {
+            s.text_color(rgba(0xB9B2BF99)).text_size(px(13.))
+        })
+        .on_click(move |_, _, app| {
+            let view = view.clone();
+            let start = start;
+            view.update(app, |this, cx| {
+                let (_, dur) = this.audio_pos_dur();
+                if dur > 0.0 {
+                    this.audio_seek_frac(start / dur);
+                }
+                cx.notify();
+            });
+        })
+        .child(text)
 }

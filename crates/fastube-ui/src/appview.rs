@@ -99,6 +99,36 @@ pub enum MenuAction {
     },
 }
 
+/// Client-side playlist row sort.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SortMode {
+    #[default]
+    PlaylistOrder,
+    Title,
+    Artist,
+    Duration,
+}
+
+impl SortMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            SortMode::PlaylistOrder => "Playlist order",
+            SortMode::Title => "Title",
+            SortMode::Artist => "Artist",
+            SortMode::Duration => "Duration",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            SortMode::PlaylistOrder => SortMode::Title,
+            SortMode::Title => SortMode::Artist,
+            SortMode::Artist => SortMode::Duration,
+            SortMode::Duration => SortMode::PlaylistOrder,
+        }
+    }
+}
+
 /// Converts parsed catalog rows into queue entries.
 pub fn queue_from_metas(metas: &[fastube_core::TrackMeta]) -> Vec<QueueTrack> {
     metas.iter().map(QueueTrack::from_meta).collect()
