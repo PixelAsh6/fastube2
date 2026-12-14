@@ -7,8 +7,8 @@ use crate::state::Route;
 use crate::views::ic;
 use gpui::prelude::*;
 use gpui::{
-    ClickEvent, Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative,
-    rgb, rgba,
+    ClickEvent, Context, Div, ElementId, FontWeight, IntoElement, Stateful, Styled, Window, div,
+    px, relative, rgb, rgba,
 };
 
 #[derive(Clone, PartialEq)]
@@ -357,12 +357,10 @@ impl AppView {
                 );
             }
             let on = *index == tab;
+            let idx = *index;
             nav = nav.child(
                 div()
-                    .id(gpui::ElementId::NamedInteger(
-                        "settab".into(),
-                        *index as u64,
-                    ))
+                    .id(gpui::ElementId::NamedInteger("settab".into(), idx as u64))
                     .cursor_pointer()
                     .flex()
                     .items_center()
@@ -379,7 +377,7 @@ impl AppView {
                     .when(!on, |s| s.text_color(t.fg2()))
                     .hover(move |s| s.bg(rgba(0xFFFFFF0D)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings_tab = *index;
+                        this.settings_tab = idx;
                         cx.notify();
                     }))
                     .child(ic(icon, 16., if on { t.accent_a() } else { t.fg2() }))
@@ -568,7 +566,7 @@ impl AppView {
         id: &'static str,
         cx: &mut Context<Self>,
         on_change: impl Fn(&mut AppView, &mut Context<AppView>) + 'static,
-    ) -> impl IntoElement + use<> {
+    ) -> Stateful<Div> {
         let t = self.theme();
         div()
             .id(id)
@@ -591,7 +589,7 @@ impl AppView {
                     .when(!on, |k| k.left(px(3.)))
                     .size(px(20.))
                     .rounded_full()
-                    .bg(rgba(0xFFFFFFFFFF)),
+                    .bg(rgba(0xFFFFFFFF)),
             )
     }
 
@@ -640,7 +638,7 @@ impl AppView {
     fn general_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let settings = fastube_core::Settings::load();
         let close_toggle =
-            self.toggle_control(settings.close_to_tray, "set-close-tray", cx, |this, cx| {
+            self.toggle_control(settings.close_to_tray, "set-close-tray", cx, |this, _cx| {
                 let mut settings = fastube_core::Settings::load();
                 settings.close_to_tray = !settings.close_to_tray;
                 let _ = settings.save();
@@ -1734,14 +1732,16 @@ impl AppView {
                         let right =
                             cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
                                 let pos = window.mouse_position();
+                                let px_x = f32::from(pos.x);
+                                let px_y = f32::from(pos.y);
                                 let name = name_pin.clone();
                                 let pinned_a =
                                     this.device_pins[0].as_deref() == Some(name.as_str());
                                 let pinned_b =
                                     this.device_pins[1].as_deref() == Some(name.as_str());
                                 this.open_menu(
-                                    pos.x.0,
-                                    pos.y.0,
+                                    px_x,
+                                    px_y,
                                     vec![
                                         crate::appview::MenuItem {
                                             label: if pinned_a {
@@ -1972,10 +1972,11 @@ impl AppView {
 }
 
 type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static>;
+type OnRightClick = Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static>;
 
 #[allow(clippy::too_many_arguments)]
 fn device_row(
-    row_index: usize,
+    _row_index: usize,
     id: ElementId,
     name: String,
     is_default: bool,
@@ -1985,7 +1986,7 @@ fn device_row(
     hover: gpui::Rgba,
     accent: gpui::Rgba,
     on_click: OnClick,
-    on_right_click: Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static>,
+    on_right_click: OnRightClick,
 ) -> impl IntoElement {
     let pin_tag = if pins[0].as_deref() == Some(name.as_str()) {
         "A"

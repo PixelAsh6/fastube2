@@ -423,7 +423,7 @@ impl AppView {
 
     // ---------- top bar (transparent over the content gradient) ----------
 
-    pub fn top_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn top_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
         let query = self.search.read(cx).value().trim().to_string();
         let can_back = self.hist_pos > 0;
@@ -680,13 +680,14 @@ impl AppView {
         let Some(menu) = self.menu.clone() else {
             return div().into_any_element();
         };
-        let x = menu.x.min(vw.0 - 280.0).max(0.0);
+        let x = menu.x.min(f32::from(vw) - 280.0).max(0.0);
         let y = menu
             .y
-            .min(vh.0 - (menu.items.len() as f32 * 40.0 + 20.0))
+            .min(f32::from(vh) - (menu.items.len() as f32 * 40.0 + 20.0))
             .max(0.0);
         let items = menu.items;
         div()
+            .id("menu-scrim")
             .absolute()
             .inset_0()
             .on_click(cx.listener(|this, _, _, cx| {
@@ -695,6 +696,7 @@ impl AppView {
             }))
             .child(
                 div()
+                    .id("menu-box")
                     .absolute()
                     .left(px(x))
                     .top(px(y))

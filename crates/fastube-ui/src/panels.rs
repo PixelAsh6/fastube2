@@ -175,7 +175,6 @@ impl AppView {
                 art: tr.cover_url.as_deref().and_then(|u| self.art.get_by_key(u)),
             })
             .collect();
-        let len = rows.len();
         let view = cx.entity();
 
         div()
@@ -278,7 +277,7 @@ impl AppView {
                                             .when(!autoplay, |k| k.left(px(2.)))
                                             .size(px(14.))
                                             .rounded_full()
-                                            .bg(rgba(0xFFFFFFFFFF)),
+                                            .bg(rgba(0xFFFFFFFF)),
                                     ),
                             )
                             .child(
@@ -306,7 +305,6 @@ impl AppView {
 }
 
 /// One "Up next" row snapshot (art resolved from the cache at snapshot time).
-
 struct QueueRow {
     title: String,
     line2: String,

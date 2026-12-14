@@ -35,7 +35,6 @@ pub struct QueueTrack {
     pub id: String,
     pub title: String,
     pub artist: String,
-    pub album: Option<String>,
     pub duration_secs: Option<f64>,
     pub cover_url: Option<String>,
 }
@@ -46,7 +45,6 @@ impl QueueTrack {
             id: meta.id.clone(),
             title: meta.title.clone(),
             artist: meta.artist.clone(),
-            album: meta.album.clone(),
             duration_secs: meta.duration_secs,
             cover_url: meta.cover_url.clone(),
         }
@@ -57,7 +55,6 @@ impl QueueTrack {
             id: format!("file:{}", path.to_string_lossy()),
             title: track_label(path),
             artist: String::new(),
-            album: None,
             duration_secs: None,
             cover_url: None,
         }
@@ -142,15 +139,15 @@ pub enum RepeatMode {
     One,
 }
 pub type SearchEvent = Result<Vec<SearchHit>, String>;
-/// A shelf item as the UI holds it: covers are NOT inline; the prefetch pass loads
-/// them into the art cache keyed by URL.
-pub type FeedItem = fastube_core::TrackMeta;
-/// A parsed shelf section (title, strapline, layout kind, items).
+/// A parsed shelf section (title, strapline, layout kind, items); items are
+/// plain TrackMeta (covers load lazily into the art cache, not inline).
 pub type FeedSection = fastube_core::models::HomeSection;
 /// Home feed payload: the API chip cloud + shelf sections.
 pub type FeedEvent = Result<(Vec<fastube_core::models::MoodChip>, Vec<FeedSection>), String>;
 /// Explore payloads arrive as plain tuples from three parallel workers.
 pub type ExploreEvent = (Vec<FeedSection>, Vec<fastube_core::models::MoodLink>);
+/// account/account_menu result: display name + avatar url.
+pub type AccountEvent = Result<(String, Option<String>), String>;
 
 #[derive(Clone, Copy)]
 enum ExploreJob {
@@ -195,7 +192,6 @@ pub struct ResolveChannels {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpenStyle {
     Fading,
-    Gapless,
 }
 
 pub struct AppView {
@@ -240,7 +236,7 @@ pub struct AppView {
     /// Google account display name + avatar URL (corner cluster photo).
     pub account_name: String,
     pub account_photo: Option<String>,
-    account_rx: Option<Receiver<Result<(String, Option<String>), String>>>,
+    account_rx: Option<Receiver<AccountEvent>>,
     /// Cover URLs already queued for the lazy fetcher (no duplicate threads).
     pending_covers: std::collections::HashSet<String>,
     /// Open context menu (playlist page rows and headers).
@@ -1768,22 +1764,6 @@ impl AppView {
         count
     }
 
-    pub fn queue_move(&mut self, from: usize, to: usize) {
-        let len = self.audio_playlist.len();
-        if from >= len || to >= len || from == to {
-            return;
-        }
-        let item = self.audio_playlist.remove(from);
-        self.audio_playlist.insert(to, item);
-        if self.audio_idx == from {
-            self.audio_idx = to;
-        } else if from < self.audio_idx && to >= self.audio_idx {
-            self.audio_idx -= 1;
-        } else if from > self.audio_idx && to <= self.audio_idx {
-            self.audio_idx += 1;
-        }
-    }
-
     /// Drains the sign-in child outcome.
     fn drain_signin_events(&mut self) -> usize {
         let mut events = Vec::new();
@@ -2178,22 +2158,6 @@ impl AppView {
         ));
     }
 
-    pub fn pin_device(&mut self, name: &str) {
-        if self.device_pins[0].as_deref() == Some(name) {
-            self.device_pins[0] = None;
-            self.toast("Unpinned A");
-        } else if self.device_pins[1].as_deref() == Some(name) {
-            self.device_pins[1] = None;
-            self.toast("Unpinned B");
-        } else if self.device_pins[0].is_none() {
-            self.device_pins[0] = Some(name.to_string());
-            self.toast(format!("Quick switch A: {name}"));
-        } else {
-            self.device_pins[1] = Some(name.to_string());
-            self.toast(format!("Quick switch B: {name}"));
-        }
-    }
-
     pub fn set_transition(&mut self, t: fastube_audio::Transition) {
         if let Some(eng) = self.audio.as_ref() {
             eng.set_transition(t);
@@ -2455,7 +2419,7 @@ impl AppView {
             .name("fastube-radio".into())
             .spawn(move || {
                 let out = match fastube_core::innertube::radio_queue(&id, None) {
-                    Ok((rows, _)) => rows,
+                    Ok((rows, _)) => queue_from_metas(&rows),
                     Err(_) => Vec::new(),
                 };
                 tx.send(out).ok();

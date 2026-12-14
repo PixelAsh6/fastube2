@@ -1,19 +1,102 @@
 {
- "contents": {"singleColumnMusicWatchNextResultsRenderer": {"tabbedRenderer":
-  {"watchNextTabbedResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"musicQueueRenderer": {
-   "content": {"playlistPanelRenderer": {
-     "contents": [
-      {"playlistPanelVideoRenderer": {
-        "videoId": "aaa111bbb22",
-        "title": {"runs": [{"text": "Song One"}]},
-        "longBylineText": {"runs": [{"text": "Artist A"}, {"text": " • "}, {"text": "Album A"}]},
-        "lengthText": {"runs": [{"text": "3:21"}]},
-        "thumbnail": {"thumbnails": [{"url": "https://i.ytimg.com/vi/aaa111bbb22/default.jpg"}]}}},
-      {"playlistPanelVideoWrapperRenderer": {"primaryRenderer": {"playlistPanelVideoRenderer": {
-        "videoId": "ccc333ddd44",
-        "title": {"runs": [{"text": "Song Two"}]},
-        "longBylineText": {"runs": [{"text": "Artist B"}]},
-        "lengthText": {"runs": [{"text": "4:00"}]}}}}}],
-     "continuations": [{"nextRadioContinuationData": {"continuation": "RADIO_NEXT"}}]}}
-  }}}]}}}}}
+ "contents": {
+  "singleColumnMusicWatchNextResultsRenderer": {
+   "tabbedRenderer": {
+    "watchNextTabbedResultsRenderer": {
+     "tabs": [
+      {
+       "tabRenderer": {
+        "content": {
+         "musicQueueRenderer": {
+          "content": {
+           "playlistPanelRenderer": {
+            "contents": [
+             {
+              "playlistPanelVideoRenderer": {
+               "videoId": "aaa111bbb22",
+               "title": {
+                "runs": [
+                 {
+                  "text": "Song One"
+                 }
+                ]
+               },
+               "longBylineText": {
+                "runs": [
+                 {
+                  "text": "Artist A"
+                 },
+                 {
+                  "text": " \u2022 "
+                 },
+                 {
+                  "text": "Album A"
+                 }
+                ]
+               },
+               "lengthText": {
+                "runs": [
+                 {
+                  "text": "3:21"
+                 }
+                ]
+               },
+               "thumbnail": {
+                "thumbnails": [
+                 {
+                  "url": "https://i.ytimg.com/vi/aaa111bbb22/default.jpg"
+                 }
+                ]
+               }
+              }
+             },
+             {
+              "playlistPanelVideoWrapperRenderer": {
+               "primaryRenderer": {
+                "playlistPanelVideoRenderer": {
+                 "videoId": "ccc333ddd44",
+                 "title": {
+                  "runs": [
+                   {
+                    "text": "Song Two"
+                   }
+                  ]
+                 },
+                 "longBylineText": {
+                  "runs": [
+                   {
+                    "text": "Artist B"
+                   }
+                  ]
+                 },
+                 "lengthText": {
+                  "runs": [
+                   {
+                    "text": "4:00"
+                   }
+                  ]
+                 }
+                }
+               }
+              }
+             }
+            ],
+            "continuations": [
+             {
+              "nextRadioContinuationData": {
+               "continuation": "RADIO_NEXT"
+              }
+             }
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
 }

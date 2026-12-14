@@ -276,11 +276,7 @@ impl AppView {
                 .into_any_element();
         }
         // Cards carousel: single scrollable row + arrow paging
-        let handle = self
-            .carousel_handles
-            .entry(key)
-            .or_insert_with(gpui::ScrollHandle::new)
-            .clone();
+        let handle = self.carousel_handles.entry(key).or_default().clone();
         let car_id = gpui::SharedString::from(format!("car-{}", section.title));
         let left_handle = handle.clone();
         let right_handle = handle.clone();
@@ -299,8 +295,10 @@ impl AppView {
                         .hover(move |s| s.bg(gpui::rgba(0xFFFFFF1A)))
                         .on_click(move |_, _, _| {
                             let off = left_handle.offset();
-                            left_handle
-                                .set_offset(gpui::point(px((off.x.0 - 900.0).max(0.0)), px(0.)));
+                            left_handle.set_offset(gpui::point(
+                                px((f32::from(off.x) - 900.0).max(0.0)),
+                                px(0.),
+                            ));
                         })
                         .child(ic("chev-left", 18., t.fg2())),
                 )
@@ -314,7 +312,8 @@ impl AppView {
                         .hover(move |s| s.bg(gpui::rgba(0xFFFFFF1A)))
                         .on_click(move |_, _, _| {
                             let off = right_handle.offset();
-                            right_handle.set_offset(gpui::point(px(off.x.0 + 900.0), px(0.)));
+                            right_handle
+                                .set_offset(gpui::point(px(f32::from(off.x) + 900.0), px(0.)));
                         })
                         .child(ic("chev-right", 18., t.fg2())),
                 ),
@@ -997,7 +996,7 @@ impl AppView {
         } else {
             String::new()
         };
-        let rows: Vec<PlRow> = match self.playlist_page.as_ref() {
+        let mut rows: Vec<PlRow> = match self.playlist_page.as_ref() {
             Some(p) if p.id == id => p
                 .tracks
                 .iter()
@@ -1021,10 +1020,10 @@ impl AppView {
         };
         match self.playlist_sort {
             SortMode::Title => {
-                rows.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                rows.sort_by_key(|a| a.title.to_lowercase());
             }
             SortMode::Artist => {
-                rows.sort_by(|a, b| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
+                rows.sort_by_key(|a| a.artist.to_lowercase());
             }
             SortMode::Duration => rows.sort_by(|a, b| b.dur_secs.total_cmp(&a.dur_secs)),
             SortMode::PlaylistOrder => {}
@@ -1049,6 +1048,13 @@ impl AppView {
             pl_title.clone()
         };
         let id_strip = id.strip_prefix("VL").unwrap_or(&id).to_string();
+        let metas_play = queue_metas.clone();
+        let source_play = queue_source.clone();
+        let metas_shuffle = queue_metas.clone();
+        let source_shuffle = queue_source.clone();
+        let metas_download = queue_metas.clone();
+        let metas_more = queue_metas.clone();
+        let id_strip_more = id_strip.clone();
 
         // List-driven page: fill the scroll viewport (uniform_list needs a definite
         // height; a content-sized root collapses the virtual list to zero rows).
@@ -1153,9 +1159,9 @@ impl AppView {
                             .hover(|s| s.opacity(0.92))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.play_queue_from_metas(
-                                    (*queue_metas).clone(),
+                                    metas_play.as_ref().clone(),
                                     0,
-                                    queue_source.clone(),
+                                    source_play.clone(),
                                 );
                                 cx.notify();
                             }))
@@ -1178,7 +1184,8 @@ impl AppView {
                             .text_color(t.fg2())
                             .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                let n = queue_metas.len();
+                                let metas = metas_shuffle.as_ref().clone();
+                                let n = metas.len();
                                 if n == 0 {
                                     this.toast("Nothing to shuffle");
                                 } else {
@@ -1187,11 +1194,7 @@ impl AppView {
                                         .map(|d| d.subsec_nanos() as usize)
                                         .unwrap_or(0)
                                         % n;
-                                    this.play_queue_from_metas(
-                                        (*queue_metas).clone(),
-                                        idx,
-                                        queue_source.clone(),
-                                    );
+                                    this.play_queue_from_metas(metas, idx, source_shuffle.clone());
                                 }
                                 cx.notify();
                             }))
@@ -1213,7 +1216,7 @@ impl AppView {
                             .text_color(t.fg())
                             .hover(move |s| s.bg(rgba(0xFFFFFF22)))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                let tracks = crate::appview::queue_from_metas(&queue_metas);
+                                let tracks = crate::appview::queue_from_metas(&metas_download);
                                 let n = tracks.len();
                                 if n > 0 {
                                     this.run_menu_action(
@@ -1239,9 +1242,10 @@ impl AppView {
                             .hover(move |s| s.bg(rgba(0xFFFFFF22)))
                             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                                 let pos = event.position();
-                                let tracks = crate::appview::queue_from_metas(&queue_metas);
-                                let link =
-                                    format!("https://music.youtube.com/playlist?list={id_strip}");
+                                let tracks = crate::appview::queue_from_metas(&metas_more);
+                                let link = format!(
+                                    "https://music.youtube.com/playlist?list={id_strip_more}"
+                                );
                                 this.open_menu(
                                     f32::from(pos.x),
                                     f32::from(pos.y),
