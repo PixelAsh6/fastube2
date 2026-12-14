@@ -247,6 +247,12 @@ async fn ws_loop(socket: WebSocket, state: Arc<AppState>) {
                     Some(Ok(Message::Binary(bytes))) => {
                         match decode(&bytes) {
                             Ok(frame) => {
+                                // Liveness probe: echo Pings straight back as Pongs so
+                                // the page can show a latency number.
+                                if let Frame::Ping { nonce, t1 } = frame {
+                                    let _ = state.broadcast.send(Frame::Pong { nonce, t1, t2: 0.0 });
+                                    continue;
+                                }
                                 for effect in route_frame(&state, &mut member_id, frame) {
                                     match effect {
                                         fastube_group::Effect::Broadcast(f) => {
@@ -339,13 +345,18 @@ const ws = new WebSocket(`ws://${location.host}/ws?token=${token}`);
 let playing = false, pos = 0, dur = 1, seeking = false;
 const $ = id => document.getElementById(id);
 const send = f => ws.readyState === 1 && ws.send(JSON.stringify(f));
-ws.onopen = () => { send({t:"Join", v:{id: myId, name: myName}}); send({t:"Ping", v:{nonce:1, t1:0}}); };
+ws.onopen = () => {
+    send({t:"Join", v:{id: myId, name: myName}});
+    pingSent = performance.now(); send({t:"Ping", v:{nonce:1, t1:0}});
+    setInterval(() => { pingSent = performance.now(); send({t:"Ping", v:{nonce:1, t1:0}}); }, 2000);
+  };
 ws.onmessage = ev => {
   const f = JSON.parse(ev.data); const v = f.v ?? {};
   if (f.t === "Snapshot") {
     playing = v.playing; pos = v.position_secs; dur = v.duration_secs || 1;
     $("now").textContent = v.title || "Nothing playing";
     $("artist").textContent = v.artist || "";
+    $("status").textContent = `rtt ${rtt.toFixed(1)} ms - snapshots every 2s`;
     $("pp").innerHTML = playing ? "&#10074;&#10074;" : "&#9654;";
     if (!seeking) $("seek").value = Math.round(pos / dur * 1000);
     $("q").innerHTML = (v.queue || []).map(e => `<div>${e.title} - ${e.artist}</div>`).join("");
