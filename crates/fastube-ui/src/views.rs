@@ -268,131 +268,151 @@ impl AppView {
 
     /// Folded-rail playlist squares (real signed-in playlists only).
     fn rail_playlist_squares(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let Some(sections) = self.library_feed.as_ref() else {
-            return Vec::new();
-        };
         let mut out = Vec::new();
         let mut i = 0u64;
-        for (_, items) in sections {
-            for (meta, bytes) in items {
-                let Some(pid) = meta.playlist_id.clone() else {
-                    continue;
-                };
-                if i >= 4 {
-                    break;
-                }
-                let art = match bytes {
-                    Some(_) => meta
-                        .cover_url
-                        .as_deref()
-                        .and_then(|u| self.art.get_by_key(u)),
-                    None => None,
-                };
-                let on = Box::new(cx.listener(move |this, _, _, cx| {
-                    this.open_playlist(pid.clone());
-                    cx.notify();
-                }));
-                out.push(
-                    div()
-                        .id(ElementId::NamedInteger("fpl".into(), i))
-                        .mt(px(6.))
-                        .size(px(34.))
-                        .rounded(px(6.))
-                        .overflow_hidden()
-                        .cursor_pointer()
-                        .hover(|s| s.opacity(0.85))
-                        .on_click(on)
-                        .child(match art {
-                            Some(img) => gpui::img(crate::art::source(img))
-                                .size_full()
-                                .into_any_element(),
-                            None => div().size_full().bg(rgba(0xFFFFFF22)).into_any_element(),
-                        })
-                        .into_any_element(),
-                );
-                i += 1;
-            }
+        for meta in self.saved_playlists.iter().take(4) {
+            let Some(pid) = meta.playlist_id.clone() else {
+                continue;
+            };
+            let art = meta
+                .cover_url
+                .as_deref()
+                .and_then(|u| self.art.get_by_key(u));
+            let on = Box::new(cx.listener(move |this, _, _, cx| {
+                this.open_playlist(pid.clone());
+                cx.notify();
+            }));
+            out.push(
+                div()
+                    .id(ElementId::NamedInteger("fpl".into(), i))
+                    .mt(px(6.))
+                    .size(px(34.))
+                    .rounded(px(6.))
+                    .overflow_hidden()
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.85))
+                    .on_click(on)
+                    .child(match art {
+                        Some(img) => gpui::img(crate::art::source(img))
+                            .size_full()
+                            .into_any_element(),
+                        None => div().size_full().bg(rgba(0xFFFFFF22)).into_any_element(),
+                    })
+                    .into_any_element(),
+            );
+            i += 1;
         }
         out
     }
 
-    /// Real signed-in playlists for the sidebar (browseable items from the library
-    /// landing). Empty while signed out - no fixtures.
+    /// Real signed-in playlists for the sidebar: the saved-playlists list (line 2 is
+    /// YouTube's own "Owner - N tracks" subtitle). Falls back to library carousel
+    /// items while the saved list is empty.
     fn sidebar_playlists(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let Some(sections) = self.library_feed.as_ref() else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        let mut i = 0u64;
-        for (_, items) in sections {
-            for (meta, bytes) in items {
-                let Some(pid) = meta.playlist_id.clone() else {
-                    continue;
-                };
-                let art = match bytes {
-                    Some(_) => meta
+        struct Row {
+            pid: String,
+            name: String,
+            line2: String,
+            art: Option<std::sync::Arc<gpui::RenderImage>>,
+        }
+        let mut rows: Vec<Row> = self
+            .saved_playlists
+            .iter()
+            .filter_map(|meta| {
+                let pid = meta.playlist_id.clone()?;
+                Some(Row {
+                    pid,
+                    name: meta.title.clone(),
+                    line2: meta.artist.clone(),
+                    art: meta
                         .cover_url
                         .as_deref()
                         .and_then(|u| self.art.get_by_key(u)),
-                    None => None,
-                };
-                let on = Box::new(cx.listener(move |this, _, _, cx| {
-                    this.open_playlist(pid.clone());
-                    cx.notify();
-                }));
-                let name = meta.title.clone();
-                out.push(
-                    div()
-                        .id(ElementId::NamedInteger("pl".into(), i))
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .px(px(10.))
-                        .py(px(6.))
-                        .mx(px(8.))
-                        .mb(px(2.))
-                        .rounded(px(8.))
-                        .hover(|s| s.bg(rgba(0xFFFFFF1A)))
-                        .on_click(on)
-                        .child(match art {
-                            Some(img) => gpui::img(crate::art::source(img))
-                                .size(px(36.))
-                                .flex_none()
-                                .rounded(px(6.))
-                                .overflow_hidden()
-                                .into_any_element(),
-                            None => div()
-                                .size(px(36.))
-                                .flex_none()
-                                .rounded(px(6.))
-                                .bg(rgba(0xFFFFFF22))
-                                .into_any_element(),
-                        })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgba(0xFFFFFFFF))
-                                        .truncate()
-                                        .child(name),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(rgba(0xFFFFFF9E))
-                                        .child("Playlist"),
-                                ),
-                        )
-                        .into_any_element(),
-                );
-                i += 1;
+                })
+            })
+            .collect();
+        if rows.is_empty()
+            && let Some(sections) = self.library_feed.as_ref()
+        {
+            for section in sections {
+                for meta in &section.items {
+                    let Some(pid) = meta.playlist_id.clone() else {
+                        continue;
+                    };
+                    rows.push(Row {
+                        pid,
+                        name: meta.title.clone(),
+                        line2: meta.artist.clone(),
+                        art: meta
+                            .cover_url
+                            .as_deref()
+                            .and_then(|u| self.art.get_by_key(u)),
+                    });
+                }
             }
+        }
+        let mut out = Vec::new();
+        for (i, row) in rows.into_iter().enumerate() {
+            let Row {
+                pid,
+                name,
+                line2,
+                art,
+            } = row;
+            // The open playlist gets a highlighted pill (parity decision).
+            let open = matches!(self.route(), crate::state::Route::Playlist(id) if id == pid);
+            out.push(
+                div()
+                    .id(ElementId::NamedInteger("pl".into(), i as u64))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .mx(px(8.))
+                    .mb(px(2.))
+                    .rounded(px(8.))
+                    .when(open, |s| s.bg(rgba(0xFFFFFF24)))
+                    .hover(|s| s.bg(rgba(0xFFFFFF1A)))
+                    .on_click(on)
+                    .child(match art {
+                        Some(img) => gpui::img(crate::art::source(img))
+                            .size(px(36.))
+                            .flex_none()
+                            .rounded(px(5.))
+                            .overflow_hidden()
+                            .into_any_element(),
+                        None => div()
+                            .size(px(36.))
+                            .flex_none()
+                            .rounded(px(5.))
+                            .bg(rgba(0xFFFFFF22))
+                            .into_any_element(),
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba(0xFFFFFFFF))
+                                    .truncate()
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(rgba(0xFFFFFF9E))
+                                    .truncate()
+                                    .child(line2),
+                            ),
+                    )
+                    .into_any_element(),
+            );
         }
         out
     }

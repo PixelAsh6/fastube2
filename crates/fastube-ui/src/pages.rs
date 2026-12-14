@@ -126,7 +126,7 @@ impl AppView {
             .child(label)
     }
 
-    fn mood_chip(&self, index: usize, label: &'static str, on: OnClick) -> impl IntoElement {
+    fn mood_chip(&self, index: usize, label: String, on: OnClick) -> impl IntoElement {
         let t = self.theme();
         div()
             .id(ElementId::NamedInteger("chip".into(), index as u64))
@@ -145,27 +145,46 @@ impl AppView {
     }
 
     pub fn home(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let chips: Vec<gpui::AnyElement> = if self.home_chips.is_empty() {
+            MOODS
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    let mood = m.to_string();
+                    let on = cx.listener(move |this, _, _, cx| {
+                        this.search_youtube(mood.clone());
+                        cx.notify();
+                    });
+                    self.mood_chip(i, m.to_string(), Box::new(on))
+                        .into_any_element()
+                })
+                .collect()
+        } else {
+            self.home_chips
+                .iter()
+                .enumerate()
+                .map(|(i, chip)| {
+                    let label = chip.label.clone();
+                    let params = chip.params.clone();
+                    let selected = chip.selected;
+                    let on = cx.listener(move |this, _, _, cx| {
+                        if selected {
+                            this.fetch_home_feed_params(None);
+                        } else {
+                            this.fetch_home_feed_params(Some(params.clone()));
+                        }
+                        cx.notify();
+                    });
+                    self.mood_chip(i, label, Box::new(on)).into_any_element()
+                })
+                .collect()
+        };
         div()
             .p(px(24.))
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(
-                div().flex().flex_wrap().gap(px(8.)).children(
-                    MOODS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, m)| {
-                            let mood = m.to_string();
-                            let on = cx.listener(move |this, _, _, cx| {
-                                this.search_youtube(mood.clone());
-                                cx.notify();
-                            });
-                            self.mood_chip(i, m, Box::new(on))
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )
+            .child(div().flex().flex_wrap().gap(px(8.)).children(chips))
             .child(match self.home_feed.as_ref() {
                 Some(sections) if !sections.is_empty() => self.feed_sections(cx).into_any_element(),
                 _ => div()
@@ -189,12 +208,12 @@ impl AppView {
     /// The same carousel row renderer over any section list (home feed, library feed).
     fn feed_sections_from(
         &self,
-        sections: &[(String, Vec<crate::appview::FeedItem>)],
+        sections: &[crate::appview::FeedSection],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let mut rows = Vec::new();
-        for (title, items) in sections {
-            rows.push(self.feed_section_row(title, items, cx));
+        for section in sections {
+            rows.push(self.feed_section_row(&section.title, &section.items, cx));
         }
         div().flex().flex_col().gap(px(14.)).children(rows)
     }
@@ -206,7 +225,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let mut tiles = Vec::new();
-        for (i, (meta, _)) in items.iter().enumerate() {
+        for (i, meta) in items.iter().enumerate() {
             tiles.push(self.feed_tile(meta, i, cx));
         }
         div()
@@ -384,7 +403,7 @@ impl AppView {
                         this.search_youtube(mood.clone());
                         cx.notify();
                     });
-                    self.mood_chip(i, m, Box::new(on))
+                    self.mood_chip(i, m.to_string(), Box::new(on))
                 })
                 .collect::<Vec<_>>(),
         );

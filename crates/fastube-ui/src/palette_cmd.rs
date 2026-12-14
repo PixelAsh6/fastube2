@@ -107,19 +107,33 @@ fn entries(view: &AppView) -> Vec<Entry> {
             cmd: Cmd::SignOut,
         });
     }
-    // Signed-in library playlists (carousel items that browse rather than play).
-    if let Some(sections) = view.library_feed.as_ref() {
-        for (section, items) in sections {
-            for meta in items.iter().map(|(m, _)| m) {
+    // Signed-in playlists: saved list first, library carousels as fallback.
+    let mut playlist_entries: Vec<(String, String)> = view
+        .saved_playlists
+        .iter()
+        .filter_map(|meta| {
+            meta.playlist_id
+                .clone()
+                .map(|pid| (meta.title.clone(), pid))
+        })
+        .collect();
+    if playlist_entries.is_empty()
+        && let Some(sections) = view.library_feed.as_ref()
+    {
+        for section in sections {
+            for meta in &section.items {
                 if let Some(pid) = &meta.playlist_id {
-                    out.push(Entry {
-                        label: format!("{section}: {}", meta.title),
-                        icon: "library",
-                        cmd: Cmd::OpenPlaylist(pid.clone()),
-                    });
+                    playlist_entries.push((meta.title.clone(), pid.clone()));
                 }
             }
         }
+    }
+    for (name, pid) in playlist_entries.iter().take(20) {
+        out.push(Entry {
+            label: name.clone(),
+            icon: "library",
+            cmd: Cmd::OpenPlaylist(pid.clone()),
+        });
     }
     out
 }

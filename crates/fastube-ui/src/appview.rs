@@ -29,13 +29,17 @@ pub type ResolveEvent = Result<fastube_core::StreamInfo, String>;
 pub type CoverEvent = (String, Vec<u8>);
 pub type SearchHit = (fastube_core::TrackMeta, Option<Vec<u8>>);
 pub type SearchEvent = Result<Vec<SearchHit>, String>;
-pub type FeedItem = (fastube_core::TrackMeta, Option<Vec<u8>>);
-pub type FeedSection = (String, Vec<FeedItem>);
-pub type FeedEvent = Result<Vec<FeedSection>, String>;
+/// A shelf item as the UI holds it: covers are NOT inline; the prefetch pass loads
+/// them into the art cache keyed by URL.
+pub type FeedItem = fastube_core::TrackMeta;
+/// A parsed shelf section (title, strapline, layout kind, items).
+pub type FeedSection = fastube_core::models::HomeSection;
+/// Home feed payload: the API chip cloud + shelf sections.
+pub type FeedEvent = Result<(Vec<fastube_core::models::MoodChip>, Vec<FeedSection>), String>;
 pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
 /// Ok(true) = signed in, Ok(false) = cancelled, Err = helper failed.
 pub type SigninEvent = Result<bool, String>;
-pub type LibraryEvent = Result<Vec<FeedSection>, String>;
+pub type LibraryEvent = Result<(Vec<FeedSection>, Vec<fastube_core::TrackMeta>), String>;
 pub type LyricsEvent = Result<Option<fastube_core::lyrics::Lyrics>, String>;
 /// One doubtful match awaiting a pick (or a skip).
 #[derive(Clone)]
@@ -103,6 +107,12 @@ pub struct AppView {
     /// Explore tab data; fetched lazily on first visit, per-fetch receiver.
     pub explore_feed: Option<Vec<FeedSection>>,
     pub explore_rx: Option<Receiver<FeedEvent>>,
+    /// The API chip cloud of the current home feed (re-browses home on click).
+    pub home_chips: Vec<fastube_core::models::MoodChip>,
+    /// The signed-in saved playlists (sidebar list, "Owner - N tracks" lines).
+    pub saved_playlists: Vec<fastube_core::TrackMeta>,
+    /// Cover URLs already queued for the lazy fetcher (no duplicate threads).
+    pending_covers: std::collections::HashSet<String>,
     pub home_feed: Option<Vec<FeedSection>>,
     pub playlist_tx: Option<Sender<PlaylistEvent>>,
     pub playlist_rx: Option<Receiver<PlaylistEvent>>,
@@ -354,8 +364,11 @@ impl AppView {
             feed_tx: Some(feed_tx),
             feed_rx: Some(feed_rx),
             home_feed: None,
+            home_chips: Vec::new(),
             explore_feed: None,
             explore_rx: None,
+            saved_playlists: Vec::new(),
+            pending_covers: std::collections::HashSet::new(),
             playlist_tx: Some(playlist_tx),
             playlist_rx: Some(playlist_rx),
             playlist_page: None,
@@ -634,46 +647,27 @@ impl AppView {
             .ok();
     }
 
-    /// Anonymous home feed: fetched once at startup, covers for the first items included.
+    /// Anonymous home feed: fetched once at startup and again per chip selection.
     pub fn fetch_home_feed(&mut self) {
+        self.fetch_home_feed_params(None);
+    }
+
+    pub fn fetch_home_feed_params(&mut self, params: Option<String>) {
         let Some(feed_tx) = self.feed_tx.clone() else {
             return;
         };
         std::thread::Builder::new()
             .name("fastube-feed".into())
-            .spawn(move || match fastube_core::innertube::browse_home() {
-                Ok(sections) => {
-                    let mut cover_budget = 15usize;
-                    let out: Vec<FeedSection> = sections
-                        .into_iter()
-                        .map(|section| {
-                            let items: Vec<FeedItem> = section
-                                .items
-                                .into_iter()
-                                .take(10)
-                                .map(|meta| {
-                                    let bytes = if cover_budget > 0 {
-                                        meta.cover_url
-                                            .as_deref()
-                                            .and_then(fastube_core::images::fetch_cover)
-                                    } else {
-                                        None
-                                    };
-                                    if bytes.is_some() {
-                                        cover_budget -= 1;
-                                    }
-                                    (meta, bytes)
-                                })
-                                .collect();
-                            (section.title, items)
-                        })
-                        .collect();
-                    feed_tx.send(Ok(out)).ok();
-                }
-                Err(e) => {
-                    feed_tx.send(Err(e)).ok();
-                }
-            })
+            .spawn(
+                move || match fastube_core::innertube::browse_home(params.as_deref()) {
+                    Ok(feed) => {
+                        feed_tx.send(Ok((feed.chips, feed.sections))).ok();
+                    }
+                    Err(e) => {
+                        feed_tx.send(Err(e)).ok();
+                    }
+                },
+            )
             .ok();
     }
 
@@ -688,32 +682,7 @@ impl AppView {
             .name("fastube-explore".into())
             .spawn(move || match fastube_core::innertube::browse_explore() {
                 Ok(sections) => {
-                    let mut cover_budget = 15usize;
-                    let out: Vec<FeedSection> = sections
-                        .into_iter()
-                        .map(|section| {
-                            let items: Vec<FeedItem> = section
-                                .items
-                                .into_iter()
-                                .take(10)
-                                .map(|meta| {
-                                    let bytes = if cover_budget > 0 {
-                                        meta.cover_url
-                                            .as_deref()
-                                            .and_then(fastube_core::images::fetch_cover)
-                                    } else {
-                                        None
-                                    };
-                                    if bytes.is_some() {
-                                        cover_budget -= 1;
-                                    }
-                                    (meta, bytes)
-                                })
-                                .collect();
-                            (section.title, items)
-                        })
-                        .collect();
-                    tx.send(Ok(out)).ok();
+                    tx.send(Ok((Vec::new(), sections))).ok();
                 }
                 Err(e) => {
                     tx.send(Err(e)).ok();
@@ -742,14 +711,7 @@ impl AppView {
         let count = events.len();
         for ev in events {
             match ev {
-                Ok(sections) => {
-                    for (_, items) in &sections {
-                        for (meta, bytes) in items {
-                            if let (Some(url), Some(bytes)) = (meta.cover_url.as_deref(), bytes) {
-                                self.art.store_url_bytes(url, bytes);
-                            }
-                        }
-                    }
+                Ok((_, sections)) => {
                     self.explore_feed = Some(sections);
                 }
                 Err(e) => {
@@ -777,14 +739,8 @@ impl AppView {
         let count = events.len();
         for ev in events {
             match ev {
-                Ok(sections) => {
-                    for (_, items) in &sections {
-                        for (meta, bytes) in items {
-                            if let (Some(url), Some(bytes)) = (meta.cover_url.as_deref(), bytes) {
-                                self.art.store_url_bytes(url, bytes);
-                            }
-                        }
-                    }
+                Ok((chips, sections)) => {
+                    self.home_chips = chips;
                     self.home_feed = Some(sections);
                 }
                 Err(e) => {
@@ -802,34 +758,13 @@ impl AppView {
         let Some(playlist_tx) = self.playlist_tx.clone() else {
             return;
         };
-        let cover_tx = self.cover_tx.clone();
         self.navigate(crate::state::Route::Playlist(id.clone()));
         self.playlist_loading = true;
         std::thread::Builder::new()
             .name("fastube-playlist".into())
             .spawn(
                 move || match fastube_core::innertube::browse_playlist(&id) {
-                    Ok(mut page) => {
-                        let mut cover_budget = 30usize;
-                        if let Some(url) = page.cover.clone()
-                            && let Some(bytes) = fastube_core::images::fetch_cover(&url)
-                            && let Some(tx) = &cover_tx
-                        {
-                            tx.send((url, bytes)).ok();
-                        }
-                        for meta in &mut page.tracks {
-                            if cover_budget == 0 {
-                                break;
-                            }
-                            if let Some(url) = meta.cover_url.clone()
-                                && let Some(bytes) = fastube_core::images::fetch_cover(&url)
-                            {
-                                if let Some(tx) = &cover_tx {
-                                    tx.send((url, bytes)).ok();
-                                }
-                                cover_budget -= 1;
-                            }
-                        }
+                    Ok(page) => {
                         playlist_tx.send(Ok(page)).ok();
                     }
                     Err(e) => {
@@ -874,38 +809,17 @@ impl AppView {
         self.library_failed = false;
         std::thread::Builder::new()
             .name("fastube-library".into())
-            .spawn(move || match fastube_core::innertube::browse_library() {
-                Ok(sections) => {
-                    let mut cover_budget = 15usize;
-                    let out: Vec<FeedSection> = sections
-                        .into_iter()
-                        .map(|section| {
-                            let items: Vec<FeedItem> = section
-                                .items
-                                .into_iter()
-                                .take(12)
-                                .map(|meta| {
-                                    let bytes = if cover_budget > 0 {
-                                        meta.cover_url
-                                            .as_deref()
-                                            .and_then(fastube_core::images::fetch_cover)
-                                    } else {
-                                        None
-                                    };
-                                    if bytes.is_some() {
-                                        cover_budget -= 1;
-                                    }
-                                    (meta, bytes)
-                                })
-                                .collect();
-                            (section.title, items)
-                        })
-                        .collect();
-                    library_tx.send(Ok(out)).ok();
-                }
-                Err(e) => {
-                    library_tx.send(Err(e)).ok();
-                }
+            .spawn(move || {
+                let sections = match fastube_core::innertube::browse_library() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        library_tx.send(Err(e)).ok();
+                        return;
+                    }
+                };
+                // Saved playlists power the sidebar list; failures keep only the carousels.
+                let saved = fastube_core::innertube::browse_saved_playlists().unwrap_or_default();
+                library_tx.send(Ok((sections, saved))).ok();
             })
             .ok();
     }
@@ -922,15 +836,9 @@ impl AppView {
         let count = events.len();
         for ev in events {
             match ev {
-                Ok(sections) => {
-                    for (_, items) in &sections {
-                        for (meta, bytes) in items {
-                            if let (Some(url), Some(bytes)) = (meta.cover_url.as_deref(), bytes) {
-                                self.art.store_url_bytes(url, bytes);
-                            }
-                        }
-                    }
+                Ok((sections, saved)) => {
                     self.library_feed = Some(sections);
+                    self.saved_playlists = saved;
                 }
                 Err(e) => {
                     self.library_failed = true;
@@ -962,6 +870,7 @@ impl AppView {
 
         let count = covers.len();
         for (url, bytes) in covers {
+            self.pending_covers.remove(&url);
             self.art.store_url_bytes(&url, &bytes);
             if (Some(&url) == current.as_ref() || Some(url.clone()) == local)
                 && let Some((a, b)) = crate::palette::extract_accent(&bytes)
@@ -2075,6 +1984,75 @@ impl AppView {
             .any(|t| t.at.elapsed().as_secs_f64() < 2.4)
     }
 
+    /// Queues one cover for the lazy fetcher (deduped; capped so idle pages stay cheap).
+    fn request_cover(&mut self, url: &str) {
+        if url.is_empty()
+            || self.pending_covers.contains(url)
+            || self.pending_covers.len() >= 48
+            || self.art.get_by_key(url).is_some()
+        {
+            return;
+        }
+        let Some(cover_tx) = self.cover_tx.clone() else {
+            return;
+        };
+        self.pending_covers.insert(url.to_string());
+        let url_owned = url.to_string();
+        std::thread::Builder::new()
+            .name("fastube-cover".into())
+            .spawn(move || {
+                if let Some(bytes) = fastube_core::images::fetch_cover(&url_owned) {
+                    cover_tx.send((url_owned, bytes)).ok();
+                }
+            })
+            .ok();
+    }
+
+    /// Loads covers for everything the current pages render, replacing the old
+    /// fixed per-response budget: tiles get art as soon as it lands.
+    fn prefetch_page_covers(&mut self) {
+        let mut urls: Vec<String> = Vec::new();
+        if let Some(feed) = self.home_feed.as_ref() {
+            for section in feed {
+                for meta in &section.items {
+                    urls.extend(meta.cover_url.clone());
+                }
+            }
+        }
+        if let Some(sections) = self.explore_feed.as_ref() {
+            for section in sections {
+                for meta in &section.items {
+                    urls.extend(meta.cover_url.clone());
+                }
+            }
+        }
+        if let Some(results) = self.search_results.as_ref() {
+            for (meta, _) in results {
+                urls.extend(meta.cover_url.clone());
+            }
+        }
+        if let Some(page) = self.playlist_page.as_ref() {
+            urls.extend(page.cover.clone());
+            for meta in &page.tracks {
+                urls.extend(meta.cover_url.clone());
+            }
+        }
+        if let Some(sections) = self.library_feed.as_ref() {
+            for section in sections {
+                for meta in &section.items {
+                    urls.extend(meta.cover_url.clone());
+                }
+            }
+        }
+        for meta in &self.saved_playlists {
+            urls.extend(meta.cover_url.clone());
+        }
+        urls.truncate(120);
+        for url in urls {
+            self.request_cover(&url);
+        }
+    }
+
     /// Drains every worker channel; returns how many events were processed. Used by
     /// both the render path and the wake loop.
     pub fn drain_all(&mut self) -> usize {
@@ -2262,6 +2240,8 @@ impl Render for AppView {
                 }
             }));
         }
+
+        self.prefetch_page_covers();
 
         if self.fullscreen {
             // Catalog channels still drain while fullscreen (covers/lyrics arrive live).

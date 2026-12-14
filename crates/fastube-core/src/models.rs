@@ -49,6 +49,62 @@ pub struct TrackMeta {
     pub cover_url: Option<String>,
     /// Present when the entry is actually a playlist/album, not a single song.
     pub playlist_id: Option<String>,
+    /// Album name when the source row carries one (list rows, album pages).
+    pub album: Option<String>,
+    /// Play/view count as YouTube renders it ("2.4M plays"); cards have none.
+    pub plays: Option<String>,
+    /// Explicit-content badge on the source row.
+    pub explicit: bool,
+}
+
+/// How a home shelf renders: big square cards, or a compact grid of list rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShelfKind {
+    #[default]
+    Cards,
+    /// Compact multi-column rows; the value is YouTube's numItemsPerColumn (rows per column).
+    Rows(u32),
+}
+
+/// One home-feed carousel: a titled row of playable songs / browsable playlists.
+#[derive(Clone, Debug, Default)]
+pub struct HomeSection {
+    pub title: String,
+    /// Small uppercase line above the title (YouTube's strapline), if any.
+    pub strapline: Option<String>,
+    pub kind: ShelfKind,
+    pub items: Vec<TrackMeta>,
+}
+
+/// A home feed filter chip (YouTube's chip cloud). Clicking re-browses home with params.
+#[derive(Clone, Debug)]
+pub struct MoodChip {
+    pub label: String,
+    pub params: String,
+    pub selected: bool,
+}
+
+/// The home feed: chips + shelf sections.
+#[derive(Clone, Debug, Default)]
+pub struct HomeFeed {
+    pub chips: Vec<MoodChip>,
+    pub sections: Vec<HomeSection>,
+    /// Token for the next batch of shelves, when YouTube paginates the home feed.
+    pub continuation: Option<String>,
+}
+
+/// An entry of the Explore "Moods & genres" button grid.
+#[derive(Clone, Debug)]
+pub struct MoodLink {
+    pub label: String,
+    pub params: String,
+}
+
+/// Top-bar search suggestions (text entries + optional song rows).
+#[derive(Clone, Debug, Default)]
+pub struct SearchSuggestions {
+    pub text: Vec<String>,
+    pub hits: Vec<TrackMeta>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -67,8 +123,7 @@ pub struct HomeSection {
     pub items: Vec<TrackMeta>,
 }
 
-/// A browsed playlist/album page: header + the first shelf of rows.
-/// (Continuations for 2000-row playlists land with the sign-in work.)
+/// A browsed playlist/album page: header + all track rows (continuations followed).
 #[derive(Clone, Debug, Default)]
 pub struct PlaylistPage {
     /// The browse id this page was fetched for (MPREbpf... / VL...).
@@ -76,6 +131,19 @@ pub struct PlaylistPage {
     pub title: String,
     /// Owner + counts line as YouTube renders it.
     pub subtitle: String,
+    /// "Playlist" / "Album" (first subtitle word).
+    pub kind_label: String,
+    /// Year from the subtitle, when present.
+    pub year: Option<String>,
+    /// Owner name (facepile text, else strapline).
+    pub owner: String,
+    /// Track count from the header (second subtitle), when present.
+    pub track_count: Option<usize>,
+    /// Sum of track durations, computed from loaded rows.
+    pub total_duration_secs: f64,
+    pub description: Option<String>,
+    /// True when the header came from the editable renderer (your own playlist).
+    pub own: bool,
     /// Header art URL (key into the UI art cache).
     pub cover: Option<String>,
     pub tracks: Vec<TrackMeta>,

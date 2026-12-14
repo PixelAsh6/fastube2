@@ -1,0 +1,24 @@
+{
+ "continuationContents": {
+  "sectionListContinuation": {
+   "contents": [
+    {"gridRenderer": {
+     "items": [
+      {"musicTwoRowItemRenderer": {
+        "title": {"runs": [{"text": "Trap"}]},
+        "subtitle": {"runs": [{"text": "PixelAsh"}, {"text": " \u2022 "}, {"text": "341 tracks"}]},
+        "thumbnailRenderer": {"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [
+          {"url": "https://example.com/t60.jpg", "width": 60, "height": 60},
+          {"url": "https://example.com/t226.jpg", "width": 226, "height": 226}]}}},
+        "navigationEndpoint": {"browseEndpoint": {"browseId": "VLPLabc123"}}}},
+      {"musicTwoRowItemRenderer": {
+        "title": {"runs": [{"text": "Vremuri Bune"}]},
+        "subtitle": {"runs": [{"text": "PixelAsh"}, {"text": " \u2022 "}, {"text": "287 tracks"}]},
+        "navigationEndpoint": {"browseEndpoint": {"browseId": "VLPLdef456"}}}},
+      {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "GRID_TOKEN"}}}}
+     ]
+    }}
+   ]
+  }
+ }
+}
