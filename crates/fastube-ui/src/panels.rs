@@ -314,6 +314,14 @@ struct QueueRow {
     art: Option<std::sync::Arc<gpui::RenderImage>>,
 }
 
+struct QueueRow {
+    title: String,
+    line2: String,
+    dur: String,
+    current: bool,
+    art: Option<std::sync::Arc<gpui::RenderImage>>,
+}
+
 fn queue_row(
     i: usize,
     row: QueueRow,
@@ -395,122 +403,6 @@ fn queue_row(
                         });
                     })
                     .child(ic("x", 12., t.fg3())),
-            )
-        })
-}
-fn lyric_row(
-    i: usize,
-    text: &str,
-    start: f64,
-    active: bool,
-    view: gpui::Entity<AppView>,
-) -> impl IntoElement + use<> {
-    let text = text.to_string();
-    let view = view.clone();
-    div()
-        .id(ElementId::NamedInteger("lyr".into(), i as u64))
-        .cursor_pointer()
-        .px(px(10.))
-        .py(px(7.))
-        .rounded(px(8.))
-        .hover(|s| s.bg(rgba(0xFFFFFF12)))
-        .when(active, |s| {
-            s.text_color(rgb(0xFFFFFF))
-                .text_size(px(16.))
-                .font_weight(FontWeight::SEMIBOLD)
-        })
-        .when(!active, |s| {
-            s.text_color(rgba(0xB9B2BF99)).text_size(px(13.))
-        })
-        .on_click(move |_, _, app| {
-            let view = view.clone();
-            let start = start;
-            view.update(app, |this, cx| {
-                let (_, dur) = this.audio_pos_dur();
-                if dur > 0.0 {
-                    this.audio_seek_frac(start / dur);
-                }
-                cx.notify();
-            });
-        })
-        .child(text)
-}
-
-/// One upcoming row: click = jump to it; v/^ = reorder (drag reorder lands with the
-/// queue polish pass - buttons are the testable floor).
-fn queue_row(
-    i: usize,
-    label: String,
-    len: usize,
-    view: gpui::Entity<AppView>,
-) -> impl IntoElement + use<> {
-    let view_jump = view.clone();
-    let view_up = view.clone();
-    let view_down = view;
-    div()
-        .id(ElementId::NamedInteger("q".into(), i as u64))
-        .flex()
-        .items_center()
-        .gap(px(6.))
-        .px(px(16.))
-        .py(px(6.))
-        .child(
-            div()
-                .id(ElementId::NamedInteger("qj".into(), i as u64))
-                .flex_1()
-                .min_w_0()
-                .cursor_pointer()
-                .text_size(px(12.5))
-                .text_color(rgba(0xB9B2BFFF))
-                .truncate()
-                .on_click(move |_, _, app| {
-                    let view = view_jump.clone();
-                    let target = i;
-                    view.update(app, |this, cx| {
-                        this.play_local_slot(target);
-                        cx.notify();
-                    });
-                })
-                .child(label.clone()),
-        )
-        .when(i > 1, |row| {
-            let view = view_up.clone();
-            row.child(
-                div()
-                    .id(ElementId::NamedInteger("qu".into(), i as u64))
-                    .cursor_pointer()
-                    .px(px(6.))
-                    .text_color(rgba(0x8A8390FF))
-                    .hover(|s| s.text_color(rgb(0xFFFFFF)))
-                    .on_click(move |_, _, app| {
-                        let view = view.clone();
-                        let (from, to) = (i, i - 1);
-                        view.update(app, |this, cx| {
-                            this.queue_move(from, to);
-                            cx.notify();
-                        });
-                    })
-                    .child("^"),
-            )
-        })
-        .when(i + 1 < len, |row| {
-            let view = view_down.clone();
-            row.child(
-                div()
-                    .id(ElementId::NamedInteger("qd".into(), i as u64))
-                    .cursor_pointer()
-                    .px(px(6.))
-                    .text_color(rgba(0x8A8390FF))
-                    .hover(|s| s.text_color(rgb(0xFFFFFF)))
-                    .on_click(move |_, _, app| {
-                        let view = view.clone();
-                        let (from, to) = (i, i + 1);
-                        view.update(app, |this, cx| {
-                            this.queue_move(from, to);
-                            cx.notify();
-                        });
-                    })
-                    .child("v"),
             )
         })
 }

@@ -361,6 +361,10 @@ impl AppView {
             } = row;
             // The open playlist gets a highlighted pill (parity decision).
             let open = matches!(self.route(), crate::state::Route::Playlist(id) if id == pid);
+            let on = Box::new(cx.listener(move |this, _, _, cx| {
+                this.open_playlist(pid.clone());
+                cx.notify();
+            }));
             out.push(
                 div()
                     .id(ElementId::NamedInteger("pl".into(), i as u64))

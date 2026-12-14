@@ -4,6 +4,7 @@
 use crate::appview::AppView;
 use crate::assets::icon;
 use crate::state::Route;
+use crate::views::ic;
 use gpui::prelude::*;
 use gpui::{
     ClickEvent, Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative,
@@ -676,6 +677,7 @@ impl AppView {
     }
 
     fn downloads_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = self.theme();
         let dir = fastube_core::downloads::downloads_dir();
         let dir_text = dir.to_string_lossy().into_owned();
         let dir_for_btn = dir.clone();

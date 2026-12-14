@@ -92,6 +92,16 @@ pub enum MenuAction {
         slot: usize,
         clear: bool,
     },
+    /// Settings dropdown picked an option; `slot` selects which setting.
+    PickOption {
+        slot: u8,
+        value: String,
+    },
+}
+
+/// Converts parsed catalog rows into queue entries.
+pub fn queue_from_metas(metas: &[fastube_core::TrackMeta]) -> Vec<QueueTrack> {
+    metas.iter().map(QueueTrack::from_meta).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -495,6 +505,8 @@ impl AppView {
             account_rx: None,
             pending_covers: std::collections::HashSet::new(),
             menu: None,
+            playlist_sort: SortMode::default(),
+            settings_search,
             playlist_tx: Some(playlist_tx),
             playlist_rx: Some(playlist_rx),
             playlist_page: None,
@@ -1911,9 +1923,9 @@ impl AppView {
     /// TrackEnded: repeat-one replays, else the next queue entry; repeat-all wraps,
     /// autoplay tops up from the song radio, otherwise playback stops.
     pub fn audio_advance(&mut self) {
-        let Some(eng) = self.audio.as_ref() else {
+        if self.audio.is_none() {
             return;
-        };
+        }
         if self.repeat_mode == RepeatMode::One && !self.queue.is_empty() {
             self.play_current();
             return;
@@ -1927,9 +1939,13 @@ impl AppView {
             self.play_current();
         } else if self.autoplay {
             self.start_radio_topup();
-            eng.pause();
+            if let Some(eng) = self.audio.as_ref() {
+                eng.pause();
+            }
         } else {
-            eng.pause();
+            if let Some(eng) = self.audio.as_ref() {
+                eng.pause();
+            }
             self.toast("Queue finished");
         }
     }
@@ -2318,10 +2334,6 @@ impl AppView {
     }
 
     // ---------- queue model (Phase 4) ----------
-
-    pub fn queue_from_metas(metas: &[fastube_core::TrackMeta]) -> Vec<QueueTrack> {
-        metas.iter().map(QueueTrack::from_meta).collect()
-    }
 
     /// Replaces the queue and starts playing `start`.
     pub fn play_queue(&mut self, tracks: Vec<QueueTrack>, start: usize, source: String) {

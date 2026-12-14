@@ -1,7 +1,7 @@
 // Pages: Home (real feed), Explore, Library, Playlist (real browse), Search. Listeners
 // are built at call sites so helper fns stay 'static.
 
-use crate::appview::AppView;
+use crate::appview::{AppView, SortMode};
 use crate::state::{MOODS, Route};
 use crate::views::ic;
 use gpui::prelude::*;
@@ -249,7 +249,7 @@ impl AppView {
         let items = section.items.clone();
         let kind = section.kind;
         let key = section.title.clone();
-        if let crate::models::ShelfKind::Rows(per) = kind {
+        if let fastube_core::models::ShelfKind::Rows(per) = kind {
             // compact multi-column grid (Song mixes / Covers and remixes shape)
             let per = (per.max(2)) as usize;
             let mut columns: Vec<gpui::AnyElement> = Vec::new();
@@ -972,6 +972,10 @@ impl AppView {
                     None,
                 ),
             };
+        let track_total = match self.playlist_page.as_ref() {
+            Some(p) if p.id == id => p.tracks.len(),
+            _ => 0,
+        };
         let shown_count = pl_count.unwrap_or(track_total);
         let byline = if !pl_owner.is_empty() && shown_count > 0 {
             format!("{} \u{2022} {} songs", pl_owner, shown_count)
@@ -1023,10 +1027,6 @@ impl AppView {
             SortMode::Duration => rows.sort_by(|a, b| b.dur_secs.total_cmp(&a.dur_secs)),
             SortMode::PlaylistOrder => {}
         }
-        let track_total = match self.playlist_page.as_ref() {
-            Some(p) if p.id == id => p.tracks.len(),
-            _ => 0,
-        };
         let loading = self.playlist_loading;
         // Rows as a queue snapshot: Play / Shuffle / row clicks all queue the list.
         let queue_metas: Vec<fastube_core::TrackMeta> = rows
