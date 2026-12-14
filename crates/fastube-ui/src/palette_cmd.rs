@@ -730,7 +730,7 @@ impl AppView {
 
     /// Shortcuts tab: the current key map (custom binds land with the settings
     /// deep-dive; these are the shipped defaults).
-    fn shortcuts_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn shortcuts_settings(&mut self, _cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
         let binds: &[(&str, &str)] = &[
             ("Ctrl+K", "Command palette (paste a YouTube URL or search)"),

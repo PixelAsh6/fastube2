@@ -1115,6 +1115,9 @@ impl AppView {
                 crate::tray::TrayEvent::Show => crate::tray::show_window(self.hwnd),
                 crate::tray::TrayEvent::Quit => {
                     let _ = self.rpc_tx.take();
+                    if let Some(shutdown) = self.tray_shutdown.take() {
+                        let _ = shutdown.send(());
+                    }
                     std::process::exit(0);
                 }
             }
