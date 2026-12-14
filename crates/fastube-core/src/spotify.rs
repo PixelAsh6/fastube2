@@ -251,11 +251,11 @@ pub fn run_transfer(
                     }
                     Ok(MatchResult::Doubtful(candidates)) => {
                         stats.doubtful += 1;
-                        let best = candidates
-                            .first()
-                            .map(|c| c.title.clone())
-                            .unwrap_or_default();
-                        let _ = events.send(TransferEvent::Doubtful(track.title.clone(), best));
+                        let _ = events.send(TransferEvent::Doubtful {
+                            track_title: track.title.clone(),
+                            track_artist: track.artist.clone(),
+                            candidates: candidates.iter().take(5).cloned().collect(),
+                        });
                     }
                     Ok(MatchResult::NotFound) => stats.not_found += 1,
                     Err(e) => {
