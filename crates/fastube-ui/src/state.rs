@@ -37,6 +37,15 @@ impl Clock {
         }
     }
 
+    /// Paused clock: for the no-engine demo state (nothing ticking until play).
+    pub fn new_paused(dur: f64, start_at: f64) -> Self {
+        Self {
+            dur,
+            base_pos: start_at,
+            base_at: None,
+        }
+    }
+
     pub fn playing(&self) -> bool {
         self.base_at.is_some()
     }

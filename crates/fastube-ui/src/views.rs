@@ -281,10 +281,13 @@ impl AppView {
                 if i >= 4 {
                     break;
                 }
-                let art = bytes
-                    .as_ref()
-                    .and_then(|_| meta.cover_url.as_deref())
-                    .and_then(|u| self.art.get_by_key(u));
+                let art = match bytes {
+                    Some(_) => meta
+                        .cover_url
+                        .as_deref()
+                        .and_then(|u| self.art.get_by_key(u)),
+                    None => None,
+                };
                 let on = Box::new(cx.listener(move |this, _, _, cx| {
                     this.open_playlist(pid.clone());
                     cx.notify();
@@ -326,10 +329,13 @@ impl AppView {
                 let Some(pid) = meta.playlist_id.clone() else {
                     continue;
                 };
-                let art = bytes
-                    .as_ref()
-                    .and_then(|_| meta.cover_url.as_deref())
-                    .and_then(|u| self.art.get_by_key(u));
+                let art = match bytes {
+                    Some(_) => meta
+                        .cover_url
+                        .as_deref()
+                        .and_then(|u| self.art.get_by_key(u)),
+                    None => None,
+                };
                 let on = Box::new(cx.listener(move |this, _, _, cx| {
                     this.open_playlist(pid.clone());
                     cx.notify();

@@ -1,7 +1,7 @@
 // The root view: state, actions, and the frame composition.
 
 use crate::palette_cmd::Cmd;
-use crate::state::{Clock, NOW_PLAYING, Route, Toast, history_push};
+use crate::state::{Clock, Route, Toast, history_push};
 use crate::theme::{Accent, Theme, ThemeMode};
 use fastube_audio::{AudioEngine, Event as AudioEvent, SmtcButton};
 use gpui::prelude::*;
@@ -111,6 +111,7 @@ pub struct AppView {
     pub library_tx: Option<Sender<LibraryEvent>>,
     pub library_rx: Option<Receiver<LibraryEvent>>,
     pub library_feed: Option<Vec<FeedSection>>,
+    pub library_failed: bool,
     pub library_tab: usize,
     // M5 lyrics: fetched per track on a worker thread; key = stream id or local path.
     pub lyrics_tx: Option<Sender<LyricsEvent>>,
@@ -333,7 +334,7 @@ impl AppView {
             accent: Accent::Teal,
             accent_anim: None,
             folded: false,
-            clock: Clock::new(664., 48.5),
+            clock: Clock::new_paused(0., 0.),
             audio,
             audio_rx,
             audio_playlist: playlist,
@@ -359,6 +360,7 @@ impl AppView {
             library_tx: Some(library_tx),
             library_rx: Some(library_rx),
             library_feed: None,
+            library_failed: false,
             library_tab: 0,
             lyrics_tx: Some(lyrics_tx),
             lyrics_rx: Some(lyrics_rx),
@@ -513,7 +515,7 @@ impl AppView {
                     None => (stem.clone(), String::new()),
                 }
             }
-            None => (NOW_PLAYING.0.to_string(), NOW_PLAYING.1.to_string()),
+            None => ("Nothing playing".to_string(), String::new()),
         }
     }
 
@@ -768,6 +770,7 @@ impl AppView {
         let Some(library_tx) = self.library_tx.clone() else {
             return;
         };
+        self.library_failed = false;
         std::thread::Builder::new()
             .name("fastube-library".into())
             .spawn(move || match fastube_core::innertube::browse_library() {
@@ -827,6 +830,7 @@ impl AppView {
                     self.library_feed = Some(sections);
                 }
                 Err(e) => {
+                    self.library_failed = true;
                     eprintln!("library unavailable: {e}");
                 }
             }
@@ -852,10 +856,10 @@ impl AppView {
             .map(|p| p.to_string_lossy().into_owned());
         for (url, bytes) in covers {
             self.art.store_url_bytes(&url, &bytes);
-            if Some(&url) == current.as_ref() || Some(url.clone()) == local {
-                if let Some((a, b)) = crate::palette::extract_accent(&bytes) {
-                    self.apply_art_accent(a, b);
-                }
+            if (Some(&url) == current.as_ref() || Some(url.clone()) == local)
+                && let Some((a, b)) = crate::palette::extract_accent(&bytes)
+            {
+                self.apply_art_accent(a, b);
             }
         }
     }
@@ -1004,7 +1008,10 @@ impl AppView {
                 self.party_room_code = Some(code);
                 self.remote = Some(handle);
             }
-            Err(e) => self.toast(format!("Remote failed: {e}")),
+            Err(e) => {
+                self.party_open = false;
+                self.toast(format!("Remote failed: {e}"));
+            }
         }
     }
 
@@ -1625,14 +1632,26 @@ impl AppView {
         }
     }
 
-    /// Manual next: wraps, keeps the user's transition config (may crossfade).
+    /// Manual next: shuffle picks a random track, otherwise wraps.
     pub fn audio_next(&mut self) {
         let len = self.audio_playlist.len();
         if len == 0 {
             self.toast("Next (launch with --file)");
             return;
         }
-        let next = (self.audio_idx + 1) % len;
+        let next = if self.shuffle && len > 1 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos() as usize)
+                .unwrap_or(0);
+            let mut candidate = nanos % len;
+            if candidate == self.audio_idx {
+                candidate = (candidate + 1) % len;
+            }
+            candidate
+        } else {
+            (self.audio_idx + 1) % len
+        };
         self.open_slot(next, OpenStyle::Fading);
     }
 
@@ -1663,6 +1682,8 @@ impl AppView {
         let next = self.audio_idx + 1;
         if next < self.audio_playlist.len() {
             self.open_slot(next, OpenStyle::Gapless);
+        } else if self.repeat {
+            self.open_slot(0, OpenStyle::Gapless);
         } else {
             eng.pause();
             self.toast("Playlist finished");
@@ -1811,7 +1832,10 @@ impl AppView {
 
     pub fn navigate(&mut self, route: Route) {
         // Library content is user-private: fetch once a session exists, on first visit.
-        if route == Route::Library && self.library_feed.is_none() && self.signed_in {
+        if route == Route::Library
+            && (self.library_feed.is_none() || self.library_failed)
+            && self.signed_in
+        {
             self.fetch_library();
         }
         history_push(&mut self.history, &mut self.hist_pos, route);
@@ -2033,11 +2057,29 @@ impl Render for AppView {
             self.drain_signin_events();
             self.drain_library_events();
             self.drain_lyrics_events();
+            self.drain_download_events();
+            self.drain_transfer_events();
+            if self.remote.is_some() {
+                self.drain_remote();
+            }
+            if self.guest.is_some() {
+                self.drain_guest();
+            }
+            self.drain_tray();
             if self.audio_active() {
                 self.drain_audio_events();
                 self.drain_resolve_events();
                 self.drain_smtc_buttons();
                 self.push_smtc_state();
+            }
+            let mut hotkey_fires = 0u32;
+            if let Some(rx) = self.hotkey_rx.as_ref() {
+                while rx.try_recv().is_ok() {
+                    hotkey_fires += 1;
+                }
+            }
+            for _ in 0..hotkey_fires {
+                self.switch_output_ab();
             }
             return self.fullscreen_view(cx).into_any_element();
         }
