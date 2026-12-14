@@ -56,8 +56,14 @@ impl ArtCache {
 
 fn decode_bytes(bytes: &[u8]) -> Option<RenderImage> {
     let img = image::load_from_memory(bytes).ok()?;
-    let frame = image::Frame::new(img.to_rgba8());
-    Some(RenderImage::new(vec![frame]))
+    // gpui's Windows renderer expects BGRA byte order (its own decoders swap R/B before
+    // handing frames over, see gpui-pre platform.rs decode_static_image). Feeding plain
+    // RGBA here renders red and blue swapped: covers and photos come out "inversed".
+    let mut data = img.to_rgba8();
+    for pixel in data.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    Some(RenderImage::new(vec![image::Frame::new(data)]))
 }
 
 /// Convenience for element building: an ImageSource over the cached art.

@@ -112,14 +112,65 @@ fn endpoint(name: &str) -> String {
     }
 }
 
+/// visionOS player client constants: direct HLS + adaptive streams with no PO token.
+/// The web REMIX client answers UNPLAYABLE ("The page needs to be reloaded") for regular
+/// videos, which forced every resolve onto the slow yt-dlp fallback. Client shape from
+/// public client-lineage research (behavior reference only).
+const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+const VISIONOS_NAME: &str = "VISIONOS";
+const VISIONOS_VERSION: &str = "1.02";
+const VISIONOS_ID: &str = "101";
+
 pub fn player(video_id: &str) -> Result<serde_json::Value, String> {
+    // visionOS client first (works anonymously, no PO token); fall back to the REMIX
+    // client so signed-in account-restricted content still resolves.
+    match player_with_client(video_id, true) {
+        Ok(v) => Ok(v),
+        Err(vision_err) => player_with_client(video_id, false)
+            .map_err(|remix_err| format!("visionOS: {vision_err}; remix: {remix_err}")),
+    }
+}
+
+fn player_with_client(video_id: &str, vision: bool) -> Result<serde_json::Value, String> {
+    let client = if vision {
+        // The visionOS player refuses anonymous calls without a visitor id (bot check).
+        let vd = ytcfg::get().visitor_data.clone();
+        serde_json::json!({
+            "clientName": VISIONOS_NAME,
+            "clientVersion": VISIONOS_VERSION,
+            "deviceMake": "Apple",
+            "deviceModel": "RealityDevice17,1",
+            "userAgent": VISIONOS_UA,
+            "osName": "visionOS",
+            "osVersion": "26.5.23O471",
+            "hl": "en",
+            "gl": "US",
+            "visitorData": vd,
+        })
+    } else {
+        context().get("client").cloned().unwrap_or_default()
+    };
     let body = serde_json::json!({
         "videoId": video_id,
-        "context": context(),
+        "context": { "client": client },
         "contentCheckOk": true,
         "racyCheckOk": true,
     });
-    let value = post("player", &body)?;
+    let value = if vision {
+        let url = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
+        let vd = ytcfg::get().visitor_data.clone();
+        let mut headers = vec![
+            ("User-Agent", VISIONOS_UA),
+            ("X-YouTube-Client-Name", VISIONOS_ID),
+            ("X-YouTube-Client-Version", VISIONOS_VERSION),
+        ];
+        if !vd.is_empty() {
+            headers.push(("X-Goog-Visitor-Id", vd.as_str()));
+        }
+        http::post_json_auth(url, &body, &headers)?
+    } else {
+        post("player", &body)?
+    };
     if let Some(status) = value.get("playabilityStatus").and_then(|s| s.get("status"))
         && status.as_str() != Some("OK")
     {

@@ -92,12 +92,41 @@ impl Resolver {
             .unwrap_or(0.0);
         let covers = crate::images::cover_candidates(video_id, &player);
 
+        // Direct audio first: the visionOS client hands out un-ciphered itag URLs, so a
+        // plain file download (seconds) works with no manifest and no yt-dlp. itag 140 is
+        // 128k AAC in an m4a container, which the engine already decodes for local files.
+        let direct = player
+            .pointer("/streamingData/adaptiveFormats")
+            .and_then(|f| f.as_array())
+            .and_then(|fmts| {
+                fmts.iter()
+                    .find(|f| f.get("itag").and_then(|i| i.as_i64()) == Some(140))
+                    .or_else(|| {
+                        fmts.iter()
+                            .find(|f| f.get("itag").and_then(|i| i.as_i64()) == Some(139))
+                    })
+                    .and_then(|f| f.get("url").and_then(|u| u.as_str()).map(String::from))
+            });
+        if let Some(url) = direct {
+            let path = crate::hls::download_direct(&url, video_id, "m4a")?;
+            return Ok(StreamInfo {
+                video_id: video_id.to_string(),
+                title,
+                artist,
+                duration_secs,
+                stream_url: path.to_string_lossy().into_owned(),
+                format: AudioFormat::Other,
+                covers,
+                via: ResolverKind::Innertube,
+            });
+        }
+
         let Some(manifest_url) = player
             .get("hlsManifestUrl")
             .and_then(|m| m.as_str())
             .map(|s| s.to_string())
         else {
-            return Err("player response has no HLS manifest".into());
+            return Err("player response has no direct audio and no HLS manifest".into());
         };
 
         let path = crate::hls::build_aac(&manifest_url, video_id, duration_secs)?;

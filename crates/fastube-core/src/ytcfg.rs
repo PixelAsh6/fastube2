@@ -9,6 +9,9 @@ pub struct YtCfg {
     pub client_version: String,
     pub player_js: String,
     pub api_key: Option<String>,
+    /// Anonymous visitor id from the page (VISITOR_DATA). The visionOS player client
+    /// answers LOGIN_REQUIRED without one; with it streams resolve with no PO token.
+    pub visitor_data: String,
 }
 
 static CFG: OnceLock<YtCfg> = OnceLock::new();
@@ -23,6 +26,7 @@ pub fn get() -> &'static YtCfg {
             client_version: FALLBACK_CLIENT_VERSION.into(),
             player_js: String::new(),
             api_key: None,
+            visitor_data: String::new(),
         })
     })
 }
@@ -44,6 +48,11 @@ fn fetch() -> Option<YtCfg> {
         client_version,
         player_js,
         api_key: extract_ytcfg_string(&html, "INNERTUBE_API_KEY"),
+        // The page carries the visitor id camelCase inside the innertube context blob
+        // (the SCREAMING_CASE key from other surfaces is absent here).
+        visitor_data: extract_ytcfg_string(&html, "VISITOR_DATA")
+            .or_else(|| extract_ytcfg_string(&html, "visitorData"))
+            .unwrap_or_default(),
     })
 }
 

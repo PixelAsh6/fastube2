@@ -1012,20 +1012,12 @@ impl AppView {
                                     ),
                             )
                             .child(
-                                div()
-                                    .w(px(52.))
-                                    .h(px(26.))
-                                    .flex()
-                                    .items_center()
-                                    .px(px(8.))
-                                    .rounded(px(13.))
-                                    .bg(rgba(0xFFFFFF1A))
-                                    .child(
-                                        gpui_kit::component::input::Input::new(&self.volume_input)
-                                            .appearance(false)
-                                            .h_full()
-                                            .flex_1(),
-                                    ),
+                                div().w(px(40.)).h(px(26.)).flex().items_center().child(
+                                    gpui_kit::component::input::Input::new(&self.volume_input)
+                                        .appearance(false)
+                                        .h_full()
+                                        .flex_1(),
+                                ),
                             )
                             .child(self.pbtn(
                                 "pb-devices",

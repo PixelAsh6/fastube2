@@ -1820,6 +1820,11 @@ impl AppView {
 
     /// Palette URL hook: resolve in the background, play when the local file is ready.
     pub fn play_url(&mut self, id: String) {
+        self.play_url_named(id.clone(), id);
+    }
+
+    /// Same, with the track title for the progress toast (a raw videoId reads like an error).
+    pub fn play_url_named(&mut self, id: String, title: String) {
         let Some(resolver) = self.resolver.clone() else {
             self.toast("Stream resolver unavailable");
             return;
@@ -1828,7 +1833,7 @@ impl AppView {
         else {
             return;
         };
-        self.toast(format!("Resolving {id}..."));
+        self.toast(format!("Resolving {title}..."));
         std::thread::Builder::new()
             .name("fastube-resolve".into())
             .spawn(move || match resolver.resolve(&id) {
@@ -2386,7 +2391,7 @@ impl AppView {
         if track.id.is_empty() {
             return;
         }
-        self.play_url(track.id.clone());
+        self.play_url_named(track.id.clone(), track.title.clone());
     }
 
     /// Local --file lists seed the queue once (titles + cover keys per file).

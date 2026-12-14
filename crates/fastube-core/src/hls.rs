@@ -59,6 +59,58 @@ pub fn build_aac(
     Ok(out_path)
 }
 
+/// Downloads a direct (un-ciphered) audio URL to data_dir/cache/<id>.<ext>. The visionOS
+/// player hands out direct itag URLs: a plain file download beats segment stitching and
+/// needs no yt-dlp subprocess. Fetched as byte-range chunks: googlevideo throttles a
+/// whole-file GET to ~32 KB/s but serves byte ranges at line speed.
+pub fn download_direct(url: &str, video_id: &str, ext: &str) -> Result<PathBuf, String> {
+    let out_path = crate::settings::data_dir()
+        .join("cache")
+        .join(format!("{video_id}.{ext}"));
+    if out_path.exists()
+        && std::fs::metadata(&out_path)
+            .map(|m| m.len() > 0)
+            .unwrap_or(false)
+    {
+        return Ok(out_path);
+    }
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("cache dir: {e}"))?;
+    }
+    const CHUNK: u64 = 2 * 1024 * 1024;
+    let tmp = out_path.with_extension("part");
+    {
+        use std::io::Write;
+        let mut out = std::fs::File::create(&tmp).map_err(|e| format!("temp create: {e}"))?;
+        let mut start = 0u64;
+        loop {
+            let bytes =
+                http::get_range(url, start, CHUNK).map_err(|e| format!("range {start}: {e}"))?;
+            if bytes.is_empty() {
+                break;
+            }
+            out.write_all(&bytes)
+                .map_err(|e| format!("cache write: {e}"))?;
+            start += bytes.len() as u64;
+            // Short read past the requested span = end of file.
+            if (bytes.len() as u64) < CHUNK {
+                break;
+            }
+            if start > 200 * 1024 * 1024 {
+                let _ = std::fs::remove_file(&tmp);
+                return Err("track exceeds sane size".into());
+            }
+        }
+        out.flush().ok();
+        if start == 0 {
+            let _ = std::fs::remove_file(&tmp);
+            return Err("direct audio fetch empty".into());
+        }
+    }
+    std::fs::rename(&tmp, &out_path).map_err(|e| format!("cache rename: {e}"))?;
+    Ok(out_path)
+}
+
 /// Extracts absolute segment URLs from a media playlist (no EXT-X-KEY support yet;
 /// YouTube Music HLS is unencrypted for the 256/258 itags).
 fn parse_m3u8(manifest: &str, base_url: &str) -> Result<Vec<String>, String> {
