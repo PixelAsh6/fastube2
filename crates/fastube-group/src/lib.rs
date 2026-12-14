@@ -43,6 +43,8 @@ impl Member {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoomState {
     pub role: Role,
+    /// The id in-sync guests resolve and play locally.
+    pub current_video_id: String,
     pub mode: Mode,
     pub members: Vec<Member>,
     pub playing: bool,
@@ -58,6 +60,7 @@ impl RoomState {
     pub fn host(title: impl Into<String>, artist: impl Into<String>) -> RoomState {
         RoomState {
             role: Role::Host,
+            current_video_id: String::new(),
             mode: Mode::Party,
             members: Vec::new(),
             playing: false,
@@ -83,6 +86,7 @@ impl RoomState {
         {
             Some(RoomState {
                 role: Role::Guest,
+                current_video_id: String::new(),
                 mode: Mode::InSync,
                 members: Vec::new(),
                 playing: *playing,
@@ -126,6 +130,11 @@ impl RoomState {
 
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
+    }
+
+    /// The host records which track is current so guests can resolve it.
+    pub fn set_current_video(&mut self, video_id: impl Into<String>) {
+        self.current_video_id = video_id.into();
     }
 
     fn member(&self, id: &str) -> Option<&Member> {
@@ -305,6 +314,7 @@ mod tests {
     #[test]
     fn guest_sync_only_reseeks_beyond_threshold() {
         let snap = Frame::Snapshot {
+            video_id: "v".into(),
             playing: true,
             position_secs: 10.0,
             duration_secs: 100.0,

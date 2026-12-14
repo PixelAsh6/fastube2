@@ -50,6 +50,8 @@ pub enum Frame {
     },
     /// Full state push from the host (periodic + on change).
     Snapshot {
+        /// The current track's video id so in-sync guests can resolve + play locally.
+        video_id: String,
         playing: bool,
         position_secs: f64,
         duration_secs: f64,
@@ -140,8 +142,8 @@ mod tests {
                 position_secs: 42.5,
             },
             Frame::Snapshot {
+                video_id: "abc".into(),
                 playing: true,
-                position_secs: 1.0,
                 duration_secs: 200.0,
                 title: "Song".into(),
                 artist: "Artist".into(),

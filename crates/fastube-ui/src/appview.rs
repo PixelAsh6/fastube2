@@ -129,6 +129,10 @@ pub struct AppView {
     pub remote: Option<fastube_remote::RemoteHandle>,
     pub remote_snapshot_last: Option<Instant>,
     pub party_room_code: Option<String>,
+    // M9 guest mode: joined another host; in-sync local playback mirrors the host.
+    pub guest: Option<fastube_remote::iroh_tx::GuestHandle>,
+    pub guest_last_video: Option<String>,
+    pub invite_input: Entity<InputState>,
     // M6 fullscreen: F toggles, Q animates the queue column in, Esc returns.
     pub fullscreen: bool,
     pub fs_queue: bool,
@@ -308,6 +312,13 @@ impl AppView {
             remote: None,
             remote_snapshot_last: None,
             party_room_code: None,
+            guest: None,
+            guest_last_video: None,
+            invite_input: {
+                let state =
+                    cx.new(|cx| InputState::new(window, cx).placeholder("Paste a party invite id"));
+                state
+            },
             fullscreen: false,
             fs_queue: false,
             playlist_loading: false,
@@ -976,7 +987,13 @@ impl AppView {
                             .map(|_| "guest".to_string()),
                     )
                     .collect();
+                let current_id = self
+                    .current_stream
+                    .as_ref()
+                    .map(|s| s.video_id.clone())
+                    .unwrap_or_default();
                 let _ = handle.snapshots.send(fastube_proto::Frame::Snapshot {
+                    video_id: current_id,
                     playing: self.audio_playing(),
                     position_secs: pos,
                     duration_secs: dur,
@@ -987,6 +1004,103 @@ impl AppView {
                 });
             }
             self.remote_snapshot_last = Some(Instant::now());
+        }
+    }
+
+    /// Join another host's party by invite id; in-sync playback mirrors the host.
+    pub fn join_party(&mut self, cx: &mut Context<Self>) {
+        if self.guest.is_some() {
+            self.toast("Already in a party");
+            return;
+        }
+        let invite = self.invite_input.read(cx).value().trim().to_string();
+        if invite.is_empty() {
+            self.toast("Paste the invite id first");
+            return;
+        }
+        match fastube_remote::iroh_tx::join_host(&invite, "This PC") {
+            Ok(handle) => {
+                self.guest = Some(handle);
+                self.guest_last_video = None;
+                self.toast("Joining party...");
+            }
+            Err(e) => self.toast(format!("Join failed: {e}")),
+        }
+    }
+
+    pub fn leave_party(&mut self) {
+        if let Some(handle) = self.guest.take() {
+            let _ = handle.shutdown.send(());
+            self.guest_last_video = None;
+            self.toast("Left the party");
+        }
+    }
+
+    /// Guest drain: mirror host snapshots into local playback (in-sync mode).
+    fn drain_guest(&mut self) {
+        let Some(handle) = self.guest.as_ref() else {
+            return;
+        };
+        let incoming: Vec<fastube_proto::Frame> = {
+            let mut drained = Vec::new();
+            while let Ok(f) = handle.incoming.try_recv() {
+                drained.push(f);
+            }
+            drained
+        };
+        for frame in incoming {
+            match frame {
+                fastube_proto::Frame::Snapshot {
+                    video_id,
+                    playing,
+                    position_secs,
+                    ..
+                } => {
+                    // New host track: resolve + play it locally.
+                    if self.guest_last_video.as_deref() != Some(video_id.as_str())
+                        && !video_id.is_empty()
+                    {
+                        self.guest_last_video = Some(video_id.clone());
+                        self.play_url(video_id);
+                    }
+                    // Mirror transport deltas against the local engine.
+                    if let Some(eng) = self.audio.as_ref() {
+                        let local_playing = eng.playing();
+                        if playing != local_playing {
+                            if playing {
+                                eng.play();
+                            } else {
+                                eng.pause();
+                            }
+                        }
+                        let local_pos = eng.position_secs();
+                        if (local_pos - position_secs).abs() > fastube_proto::RESEEK_THRESHOLD_SECS
+                        {
+                            eng.seek_secs(position_secs);
+                        }
+                    }
+                }
+                fastube_proto::Frame::Play => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.play();
+                    }
+                }
+                fastube_proto::Frame::Pause => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.pause();
+                    }
+                }
+                fastube_proto::Frame::Seek { position_secs } => {
+                    if let Some(eng) = self.audio.as_ref() {
+                        eng.seek_secs(position_secs);
+                    }
+                }
+                fastube_proto::Frame::Volume { percent } => {
+                    self.volume = percent.clamp(0, 100);
+                    self.audio_push_gain();
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1760,6 +1874,9 @@ impl Render for AppView {
         self.drain_transfer_events();
         if self.remote.is_some() {
             self.drain_remote();
+        }
+        if self.guest.is_some() {
+            self.drain_guest();
         }
         if self.audio_active() {
             self.drain_audio_events();

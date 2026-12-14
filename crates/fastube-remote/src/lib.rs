@@ -35,7 +35,7 @@ struct AppState {
     broadcast: tokio::sync::broadcast::Sender<Frame>,
     /// Host-authoritative room: permissions enforced server-side so the UI only
     /// ever sees effects it should act on.
-    room: Mutex<fastube_group::RoomState>,
+    room: Arc<std::sync::Mutex<fastube_group::RoomState>>,
 }
 
 /// Starts the server thread. Fails when the port bind does (firewall etc.).
@@ -53,11 +53,15 @@ pub fn start() -> Result<RemoteHandle, String> {
     let (cmd_tx, cmd_rx) = std::sync::mpsc::channel::<Frame>();
     let (snap_tx, snap_rx) = std::sync::mpsc::channel::<Frame>();
     let (broadcast, _) = tokio::sync::broadcast::channel::<Frame>(16);
+    let room = Arc::new(std::sync::Mutex::new(fastube_group::RoomState::host(
+        "Nothing playing",
+        "",
+    )));
     let state = Arc::new(AppState {
         token: token.clone(),
         commands: Mutex::new(cmd_tx),
         broadcast: broadcast.clone(),
-        room: Mutex::new(fastube_group::RoomState::host("Nothing playing", "")),
+        room: room.clone(),
     });
 
     // Bind first so the URL is known before returning.
@@ -100,6 +104,11 @@ pub fn start() -> Result<RemoteHandle, String> {
         .name("fastube-remote-pump".into())
         .spawn(move || {
             while let Ok(frame) = snap_rx.recv() {
+                // Keep the room's current track id in step with what the host plays
+                // so in-sync guests can resolve it.
+                if let Frame::Snapshot { ref video_id, .. } = frame {
+                    state_room_current(&room, video_id);
+                }
                 let _ = broadcast_pump.send(frame);
             }
         })
@@ -129,6 +138,10 @@ pub fn start() -> Result<RemoteHandle, String> {
         token,
         port,
     })
+}
+
+fn state_room_current(room: &Arc<std::sync::Mutex<fastube_group::RoomState>>, id: &str) {
+    room.lock().expect("room lock").set_current_video(id);
 }
 
 fn local_lan_ip() -> Option<String> {
@@ -210,6 +223,7 @@ fn route_frame(
 /// The host's own view of the room, for guests.
 fn broadcast_room_snapshot(room: &fastube_group::RoomState) -> Frame {
     Frame::Snapshot {
+        video_id: room.current_video_id.clone(),
         playing: room.playing,
         position_secs: room.position_secs,
         duration_secs: room.duration_secs,

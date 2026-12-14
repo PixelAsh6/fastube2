@@ -141,6 +141,7 @@ fn apply(
 
 fn room_snapshot(room: &fastube_group::RoomState) -> Frame {
     Frame::Snapshot {
+        video_id: room.current_video_id.clone(),
         playing: room.playing,
         position_secs: room.position_secs,
         duration_secs: room.duration_secs,
@@ -214,7 +215,7 @@ pub fn start_host(
                 let handler = HostHandler {
                     commands: cmd_tx,
                     broadcast: broadcast.clone(),
-                    room,
+                    room: room.clone(),
                 };
                 let router = Router::builder(endpoint).accept(ALPN, handler).spawn();
                 // Snapshot pump: UI channel -> broadcast -> per-guest streams, with a
@@ -222,6 +223,14 @@ pub fn start_host(
                 loop {
                     match snap_rx.recv_timeout(std::time::Duration::from_millis(200)) {
                         Ok(frame) => {
+                            // Keep the room's current track id in step so guests can
+                            // resolve the playing track.
+                            room.lock()
+                                .expect("room lock")
+                                .set_current_video(match &frame {
+                                    Frame::Snapshot { video_id, .. } => video_id.as_str(),
+                                    _ => "",
+                                });
                             pump_tx_send(&broadcast_handle, frame);
                         }
                         Err(RecvTimeoutError::Disconnected) => break,

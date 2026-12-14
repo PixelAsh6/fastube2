@@ -1130,6 +1130,64 @@ impl AppView {
                             }))
                             .child("Start party"),
                     )
+                    // Join row: paste an invite id to join someone's party in-sync.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(30.))
+                                    .rounded(px(15.))
+                                    .bg(t.surface())
+                                    .border_1()
+                                    .border_color(t.line())
+                                    .flex()
+                                    .items_center()
+                                    .px(px(10.))
+                                    .child(
+                                        gpui_kit::component::input::Input::new(&self.invite_input)
+                                            .h_full()
+                                            .flex_1(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("join-party")
+                                    .cursor_pointer()
+                                    .px(px(12.))
+                                    .py(px(6.))
+                                    .rounded(px(15.))
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .when(self.guest.is_some(), |s| {
+                                        s.bg(t.surface())
+                                            .border_1()
+                                            .border_color(t.line())
+                                            .text_color(t.fg2())
+                                    })
+                                    .when(self.guest.is_none(), |s| {
+                                        s.bg(t.accent_a()).text_color(rgb(0x101014))
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.guest.is_some() {
+                                            this.leave_party();
+                                        } else {
+                                            this.join_party(cx);
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(if self.guest.is_some() {
+                                        "Leave"
+                                    } else {
+                                        "Join"
+                                    }),
+                            ),
+                    )
                     .when(self.party_open, |s| {
                         let (room_label, url_label) = match self.remote.as_ref() {
                             Some(handle) => (
