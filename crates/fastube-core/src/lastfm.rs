@@ -166,7 +166,7 @@ mod tests {
     fn sig_is_sorted_and_secret_appended() {
         // Canonical Last.fm example shape: sorted params + secret, md5 lowercase hex.
         let sig = api_sig(&[("b", "2"), ("a", "1"), ("method", "x")], "secret");
-        let expected = md5_hex(b"a1bx2methodxsecret");
+        let expected = md5_hex(b"a1b2methodxsecret");
         assert_eq!(sig, expected);
         assert_eq!(sig.len(), 32);
     }
