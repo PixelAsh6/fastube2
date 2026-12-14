@@ -664,6 +664,69 @@ impl AppView {
 
     // ---------- player bar ----------
 
+    /// Transient context menu: click-away scrim + the item box at the click point.
+    pub fn menu_overlay(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        let vw = window.viewport_size().width;
+        let vh = window.viewport_size().height;
+        let Some(menu) = self.menu.clone() else {
+            return div().into_any_element();
+        };
+        let x = menu.x.min(vw.0 - 280.0).max(0.0);
+        let y = menu
+            .y
+            .min(vh.0 - (menu.items.len() as f32 * 40.0 + 20.0))
+            .max(0.0);
+        let items = menu.items;
+        div()
+            .absolute()
+            .inset_0()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.close_menu();
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(260.))
+                    .rounded(px(14.))
+                    .bg(rgba(0x2A252EEE))
+                    .border_1()
+                    .border_color(t.line())
+                    .p(px(6.))
+                    .shadow_sm()
+                    .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                    .children(items.into_iter().enumerate().map(|(i, item)| {
+                        div()
+                            .id(gpui::ElementId::NamedInteger("mi".into(), i as u64))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .px(px(12.))
+                            .h(px(36.))
+                            .rounded(px(8.))
+                            .text_size(px(13.5))
+                            .text_color(t.fg())
+                            .hover(move |s| s.bg(rgba(0xFFFFFF14)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.run_menu_action(item.action.clone(), cx);
+                                this.close_menu();
+                                cx.notify();
+                            }))
+                            .child(ic(item.icon, 15., t.fg2()))
+                            .child(item.label)
+                    })),
+            )
+            .into_any_element()
+    }
+
     pub fn player_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
         let (pos, dur) = self.audio_pos_dur();

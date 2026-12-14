@@ -64,6 +64,31 @@ impl QueueTrack {
     }
 }
 
+/// One entry of a transient context menu.
+#[derive(Clone)]
+pub struct MenuItem {
+    pub label: String,
+    pub icon: &'static str,
+    pub action: MenuAction,
+}
+
+/// A context menu: click position + plain-data items (actions run centrally).
+#[derive(Clone)]
+pub struct MenuState {
+    pub x: f32,
+    pub y: f32,
+    pub items: Vec<MenuItem>,
+}
+
+#[derive(Clone)]
+pub enum MenuAction {
+    PlayNext(QueueTrack),
+    Append(QueueTrack),
+    AppendAll(Vec<QueueTrack>),
+    Download(Vec<QueueTrack>),
+    CopyText(String),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum RepeatMode {
     #[default]
@@ -173,6 +198,8 @@ pub struct AppView {
     account_rx: Option<Receiver<Result<(String, Option<String>), String>>>,
     /// Cover URLs already queued for the lazy fetcher (no duplicate threads).
     pending_covers: std::collections::HashSet<String>,
+    /// Open context menu (playlist page rows and headers).
+    pub menu: Option<MenuState>,
     pub home_feed: Option<Vec<FeedSection>>,
     pub playlist_tx: Option<Sender<PlaylistEvent>>,
     pub playlist_rx: Option<Receiver<PlaylistEvent>>,
@@ -453,6 +480,7 @@ impl AppView {
             account_photo: None,
             account_rx: None,
             pending_covers: std::collections::HashSet::new(),
+            menu: None,
             playlist_tx: Some(playlist_tx),
             playlist_rx: Some(playlist_rx),
             playlist_page: None,
@@ -1623,10 +1651,24 @@ impl AppView {
         duration: f64,
         cover: Option<String>,
     ) {
+        self.request_download_quiet(id, title, artist, duration, cover, false);
+    }
+
+    pub fn request_download_quiet(
+        &mut self,
+        id: String,
+        title: String,
+        artist: String,
+        duration: f64,
+        cover: Option<String>,
+        quiet: bool,
+    ) {
         let Some(download_tx) = self.download_tx.clone() else {
             return;
         };
-        self.toast(format!("Downloading: {title}"));
+        if !quiet {
+            self.toast(format!("Downloading: {title}"));
+        }
         std::thread::Builder::new()
             .name("fastube-dl-req".into())
             .spawn(move || {
@@ -2373,6 +2415,58 @@ impl AppView {
         count
     }
 
+    /// Opens a transient context menu at the click position (absolute overlay).
+    pub fn open_menu(&mut self, x: f32, y: f32, items: Vec<MenuItem>) {
+        if items.is_empty() {
+            return;
+        }
+        self.menu = Some(MenuState { x, y, items });
+    }
+
+    pub fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    /// Runs one context-menu action (menus store plain data, actions live here).
+    pub fn run_menu_action(&mut self, action: MenuAction, cx: &mut Context<Self>) {
+        match action {
+            MenuAction::PlayNext(track) => {
+                let at = (self.queue_idx + 1).min(self.queue.len());
+                self.queue.insert(at, track);
+                self.toast("Playing next");
+            }
+            MenuAction::Append(track) => {
+                self.queue.push(track);
+                self.toast("Added to queue");
+            }
+            MenuAction::AppendAll(tracks) => {
+                let n = tracks.len();
+                self.queue.extend(tracks);
+                self.toast(format!("Added {n} to the queue"));
+            }
+            MenuAction::Download(tracks) => {
+                let n = tracks.len();
+                for t in tracks {
+                    self.request_download_quiet(
+                        t.id,
+                        t.title,
+                        t.artist,
+                        t.duration_secs.unwrap_or(0.0),
+                        t.cover_url,
+                        n > 1,
+                    );
+                }
+                if n > 1 {
+                    self.toast(format!("Downloading {n} tracks"));
+                }
+            }
+            MenuAction::CopyText(text) => {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                self.toast("Link copied");
+            }
+        }
+    }
+
     /// Fetches the Google account name + avatar for the corner cluster.
     pub fn fetch_account(&mut self) {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2663,7 +2757,9 @@ impl Render for AppView {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &CloseOverlay, _, cx| {
-                if this.palette_open {
+                if this.menu.is_some() {
+                    this.close_menu();
+                } else if this.palette_open {
                     this.palette_open = false;
                 } else if this.settings_open {
                     this.settings_open = false;
@@ -2731,6 +2827,9 @@ impl Render for AppView {
             })
             .when(self.palette_open, |s| {
                 s.child(self.palette_overlay(window, cx))
+            })
+            .when(self.menu.is_some(), |s| {
+                s.child(self.menu_overlay(window, cx))
             })
             .when(self.lyrics_lit, |s| s.child(self.lyrics_panel(window, cx)))
             .when(self.queue_lit, |s| s.child(self.queue_panel(window, cx)))

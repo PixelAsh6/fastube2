@@ -6,7 +6,8 @@ use crate::state::{MOODS, Route};
 use crate::views::ic;
 use gpui::prelude::*;
 use gpui::{
-    Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, rgb, rgba, uniform_list,
+    ClickEvent, Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, rgb, rgba,
+    uniform_list,
 };
 
 type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>;
@@ -947,6 +948,7 @@ impl AppView {
     ) -> impl IntoElement {
         let t = self.theme();
         let filter = self.filter.read(cx).value().to_lowercase();
+        let sort_label = self.playlist_sort.label();
 
         // Owned snapshot (Arc'd art) so the uniform_list closure stays 'static.
         let (pl_title, pl_subtitle, pl_cover, pl_owner, pl_count, pl_total, pl_desc) =
@@ -1002,6 +1004,7 @@ impl AppView {
                     id: tr.id.clone(),
                     title: tr.title.clone(),
                     artist: tr.artist.clone(),
+                    album: tr.album.clone(),
                     dur: tr.duration_secs.map(clock_label).unwrap_or_default(),
                     dur_secs: tr.duration_secs.unwrap_or(0.0),
                     cover: tr.cover_url.clone(),
@@ -1010,6 +1013,16 @@ impl AppView {
                 .collect(),
             _ => Vec::new(),
         };
+        match self.playlist_sort {
+            SortMode::Title => {
+                rows.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+            }
+            SortMode::Artist => {
+                rows.sort_by(|a, b| a.artist.to_lowercase().cmp(&b.artist.to_lowercase()))
+            }
+            SortMode::Duration => rows.sort_by(|a, b| b.dur_secs.total_cmp(&a.dur_secs)),
+            SortMode::PlaylistOrder => {}
+        }
         let track_total = match self.playlist_page.as_ref() {
             Some(p) if p.id == id => p.tracks.len(),
             _ => 0,
@@ -1033,6 +1046,7 @@ impl AppView {
         } else {
             pl_title.clone()
         };
+        let id_strip = id.strip_prefix("VL").unwrap_or(&id).to_string();
 
         // List-driven page: fill the scroll viewport (uniform_list needs a definite
         // height; a content-sized root collapses the virtual list to zero rows).
@@ -1176,20 +1190,97 @@ impl AppView {
                             }))
                             .child("Shuffle"),
                     )
+                    .child(
+                        div()
+                            .id("pl-download")
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .h(px(38.))
+                            .px(px(16.))
+                            .rounded(px(19.))
+                            .bg(rgba(0xFFFFFF14))
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .hover(move |s| s.bg(rgba(0xFFFFFF22)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let tracks = crate::appview::queue_from_metas(&queue_metas);
+                                let n = tracks.len();
+                                if n > 0 {
+                                    this.run_menu_action(
+                                        crate::appview::MenuAction::Download(tracks),
+                                        cx,
+                                    );
+                                }
+                                cx.notify();
+                            }))
+                            .child(ic("download", 17., t.fg()))
+                            .child("Download"),
+                    )
+                    .child(
+                        div()
+                            .id("pl-more")
+                            .cursor_pointer()
+                            .size(px(38.))
+                            .rounded(px(19.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(rgba(0xFFFFFF14))
+                            .hover(move |s| s.bg(rgba(0xFFFFFF22)))
+                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                                let pos = event.position();
+                                let tracks = crate::appview::queue_from_metas(&queue_metas);
+                                let link =
+                                    format!("https://music.youtube.com/playlist?list={id_strip}");
+                                this.open_menu(
+                                    pos.x.0,
+                                    pos.y.0,
+                                    vec![
+                                        crate::appview::MenuItem {
+                                            label: "Add all to queue".into(),
+                                            icon: "list-plus",
+                                            action: crate::appview::MenuAction::AppendAll(
+                                                tracks.clone(),
+                                            ),
+                                        },
+                                        crate::appview::MenuItem {
+                                            label: "Download all".into(),
+                                            icon: "download",
+                                            action: crate::appview::MenuAction::Download(tracks),
+                                        },
+                                        crate::appview::MenuItem {
+                                            label: "Copy playlist link".into(),
+                                            icon: "queue",
+                                            action: crate::appview::MenuAction::CopyText(link),
+                                        },
+                                    ],
+                                );
+                                cx.notify();
+                            }))
+                            .child(ic("more", 17., t.fg())),
+                    )
                     .child(div().flex_1())
                     .child(
                         div()
-                            .h(px(34.))
-                            .px(px(14.))
+                            .id("pl-sort")
+                            .cursor_pointer()
+                            .h(px(38.))
+                            .px(px(16.))
                             .flex()
                             .items_center()
-                            .rounded(px(17.))
-                            .bg(t.surface())
-                            .border_1()
-                            .border_color(t.line())
-                            .text_size(px(12.5))
-                            .text_color(t.fg3())
-                            .child("Sort: Playlist order"),
+                            .rounded(px(19.))
+                            .bg(rgba(0xFFFFFF14))
+                            .text_size(px(14.))
+                            .text_color(t.fg())
+                            .hover(move |s| s.bg(rgba(0xFFFFFF22)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.playlist_sort = this.playlist_sort.next();
+                                cx.notify();
+                            }))
+                            .child(format!("Sort: {sort_label}")),
                     )
                     .child(
                         div()
@@ -1210,21 +1301,6 @@ impl AppView {
                                     .flex_1(),
                             ),
                     ),
-            )
-            // column header
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .px(px(10.))
-                    .py(px(8.))
-                    .border_b_1()
-                    .border_color(t.line())
-                    .text_size(px(11.))
-                    .text_color(t.fg3())
-                    .child(div().w(px(30.)).child("#"))
-                    .child(div().flex_1().min_w_0().child("TITLE"))
-                    .child(div().w(px(50.)).text_right().child("LEN")),
             )
             // rows
             .child(if rows.is_empty() {
@@ -1271,6 +1347,7 @@ struct PlRow {
     id: String,
     title: String,
     artist: String,
+    album: Option<String>,
     dur: String,
     dur_secs: f64,
     cover: Option<String>,
@@ -1304,6 +1381,17 @@ fn pl_track_row(
     let dl_cover = row.cover.clone();
     let click_queue = queue.clone();
     let click_source = source.to_string();
+    // Row context menu data (play next / add to queue / download / copy link).
+    let menu_view = view.clone();
+    let menu_track = fastube_core::TrackMeta {
+        id: row.id.clone(),
+        title: row.title.clone(),
+        artist: row.artist.clone(),
+        duration_secs: (row.dur_secs > 0.0).then_some(row.dur_secs),
+        cover_url: row.cover.clone(),
+        ..Default::default()
+    };
+    let queue_track = crate::appview::QueueTrack::from_meta(&menu_track);
     div()
         .id(ElementId::NamedInteger("ptr".into(), i as u64))
         .cursor_pointer()
@@ -1325,7 +1413,7 @@ fn pl_track_row(
         .child(
             div()
                 .w(px(30.))
-                .text_size(px(12.))
+                .text_size(px(13.))
                 .text_color(t.fg3())
                 .child(format!("{}", i + 1)),
         )
@@ -1339,11 +1427,11 @@ fn pl_track_row(
                 .gap(px(10.))
                 .child(match row.img.clone() {
                     Some(img) => gpui::img(crate::art::source(img))
-                        .size(px(36.))
-                        .rounded(px(6.))
+                        .size(px(40.))
+                        .rounded(px(5.))
                         .overflow_hidden()
                         .into_any_element(),
-                    None => art_swatch(0x0F3B52, 36., 6.).into_any_element(),
+                    None => art_swatch(0x0F3B52, 40., 5.).into_any_element(),
                 })
                 .child(
                     div()
@@ -1352,25 +1440,36 @@ fn pl_track_row(
                         .flex_col()
                         .child(
                             div()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::MEDIUM)
+                                .text_size(px(14.5))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.fg())
                                 .truncate()
                                 .child(row.title.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
-                                .text_color(t.fg3())
+                                .text_size(px(13.))
+                                .text_color(t.fg2())
                                 .truncate()
                                 .child(row.artist.clone()),
                         ),
                 ),
         )
+        .when_some(row.album.clone(), |row_el, album| {
+            row_el.child(
+                div()
+                    .w(px(220.))
+                    .flex_none()
+                    .text_size(px(13.5))
+                    .text_color(t.fg2())
+                    .truncate()
+                    .child(album),
+            )
+        })
         .child(
             div()
-                .w(px(50.))
-                .text_size(px(12.))
+                .w(px(52.))
+                .text_size(px(13.))
                 .text_color(t.fg2())
                 .text_right()
                 .child(row.dur.clone()),
@@ -1380,9 +1479,9 @@ fn pl_track_row(
                 .id(ElementId::NamedInteger("dl".into(), i as u64))
                 .cursor_pointer()
                 .w(px(34.))
-                .text_size(px(11.))
+                .flex()
+                .justify_center()
                 .text_color(t.fg3())
-                .text_right()
                 .hover(move |s| s.text_color(t.accent_a()))
                 .on_click(move |_, _, app| {
                     let dl_view = dl_view.clone();
@@ -1398,6 +1497,60 @@ fn pl_track_row(
                         cx.notify();
                     });
                 })
-                .child("dl"),
+                .child(ic("download", 15., t.fg3())),
+        )
+        .child(
+            div()
+                .id(ElementId::NamedInteger("pmore".into(), i as u64))
+                .cursor_pointer()
+                .w(px(30.))
+                .flex()
+                .justify_center()
+                .text_color(t.fg3())
+                .hover(move |s| s.text_color(t.fg()))
+                .on_click(move |event: &ClickEvent, _, app| {
+                    let menu_view = menu_view.clone();
+                    let menu_track = menu_track.clone();
+                    let queue_track = queue_track.clone();
+                    let pos = event.position();
+                    menu_view.update(app, |this, cx| {
+                        this.open_menu(
+                            pos.x.0,
+                            pos.y.0,
+                            vec![
+                                crate::appview::MenuItem {
+                                    label: "Play next".into(),
+                                    icon: "skip-fwd",
+                                    action: crate::appview::MenuAction::PlayNext(
+                                        queue_track.clone(),
+                                    ),
+                                },
+                                crate::appview::MenuItem {
+                                    label: "Add to queue".into(),
+                                    icon: "list-plus",
+                                    action: crate::appview::MenuAction::Append(queue_track.clone()),
+                                },
+                                crate::appview::MenuItem {
+                                    label: "Download".into(),
+                                    icon: "download",
+                                    action: crate::appview::MenuAction::Download(vec![
+                                        crate::appview::QueueTrack::from_meta(&menu_track),
+                                    ]),
+                                },
+                                crate::appview::MenuItem {
+                                    label: "Copy link".into(),
+                                    icon: "queue",
+                                    action: crate::appview::MenuAction::CopyText(format!(
+                                        "https://music.youtube.com/watch?v={}",
+                                        menu_track.id
+                                    )),
+                                },
+                            ],
+                        );
+                        cx.stop_propagation();
+                        cx.notify();
+                    });
+                })
+                .child(ic("more", 15., t.fg3())),
         )
 }
