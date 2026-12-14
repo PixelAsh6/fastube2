@@ -1299,11 +1299,48 @@ impl AppView {
                             }
                             cx.notify();
                         });
-                        let pin = cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.pin_device(&name_pin);
-                            cx.notify();
-                        });
+                        let right =
+                            cx.listener(move |this, _: &gpui::MouseDownEvent, window, cx| {
+                                let pos = window.mouse_position();
+                                let name = name_pin.clone();
+                                let pinned_a =
+                                    this.device_pins[0].as_deref() == Some(name.as_str());
+                                let pinned_b =
+                                    this.device_pins[1].as_deref() == Some(name.as_str());
+                                this.open_menu(
+                                    pos.x.0,
+                                    pos.y.0,
+                                    vec![
+                                        crate::appview::MenuItem {
+                                            label: if pinned_a {
+                                                "Unpin A".into()
+                                            } else {
+                                                "Pin as A".into()
+                                            },
+                                            icon: "grip",
+                                            action: crate::appview::MenuAction::PinOutput {
+                                                name: name.clone(),
+                                                slot: 0,
+                                                clear: pinned_a,
+                                            },
+                                        },
+                                        crate::appview::MenuItem {
+                                            label: if pinned_b {
+                                                "Unpin B".into()
+                                            } else {
+                                                "Pin as B".into()
+                                            },
+                                            icon: "grip",
+                                            action: crate::appview::MenuAction::PinOutput {
+                                                name: name.clone(),
+                                                slot: 1,
+                                                clear: pinned_b,
+                                            },
+                                        },
+                                    ],
+                                );
+                                cx.notify();
+                            });
                         device_row(
                             i,
                             ElementId::NamedInteger("dev".into(), i as u64),
@@ -1315,7 +1352,7 @@ impl AppView {
                             t.hover(),
                             t.accent_a(),
                             Box::new(on),
-                            Box::new(pin),
+                            Box::new(right),
                         )
                     })
                     .collect::<Vec<_>>(),
@@ -1516,7 +1553,7 @@ fn device_row(
     hover: gpui::Rgba,
     accent: gpui::Rgba,
     on_click: OnClick,
-    on_pin: OnClick,
+    on_right_click: Box<dyn Fn(&gpui::MouseDownEvent, &mut gpui::Window, &mut gpui::App) + 'static>,
 ) -> impl IntoElement {
     let pin_tag = if pins[0].as_deref() == Some(name.as_str()) {
         "A"
@@ -1532,12 +1569,17 @@ fn device_row(
         .items_center()
         .gap(px(10.))
         .px(px(12.))
-        .py(px(8.))
+        .h(px(34.))
         .rounded(px(8.))
-        .text_size(px(12.5))
+        .text_size(px(14.))
+        .when(is_default, |s| {
+            s.font_weight(FontWeight::SEMIBOLD)
+                .bg(gpui::rgba(0xFFFFFF0D))
+        })
         .text_color(fg)
         .hover(move |s| s.bg(hover))
         .on_click(on_click)
+        .on_mouse_down(gpui::MouseButton::Right, on_right_click)
         .child(svg_icon(icn, 15., fg))
         .child(div().min_w_0().flex_1().truncate().child(if is_default {
             format!("{name}  (default)")
@@ -1550,30 +1592,10 @@ fn device_row(
                     .text_color(accent)
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("pin {pin_tag}")),
+                    .child(pin_tag),
             )
         })
-        .when(is_default, |s| {
-            s.child(
-                div()
-                    .ml_auto()
-                    .text_color(accent)
-                    .text_size(px(13.))
-                    .child("check"),
-            )
-        })
-        .child(
-            // right-click pins the device for Shift+Down quick switch
-            div()
-                .id(ElementId::NamedInteger("pinbtn".into(), row_index as u64))
-                .px(px(6.))
-                .rounded(px(6.))
-                .text_size(px(10.5))
-                .text_color(fg)
-                .hover(|s| s.bg(accent))
-                .on_click(on_pin)
-                .child("pin"),
-        )
+        .when(is_default, |s| s.child(svg_icon("check", 15., accent)))
 }
 
 fn theme_pill(

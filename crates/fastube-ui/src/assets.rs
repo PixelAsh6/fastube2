@@ -29,6 +29,7 @@ const FILES: &[(&str, &[u8])] = files! {
     "icons/repeat.svg" => "icons/repeat.svg",
     "icons/repeat-1.svg" => "icons/repeat-1.svg",
     "icons/trash-2.svg" => "icons/trash-2.svg",
+    "icons/check.svg" => "icons/check.svg",
     "icons/list-plus.svg" => "icons/list-plus.svg",
     "icons/more.svg" => "icons/more.svg",
     "icons/volume-2.svg" => "icons/volume-2.svg",

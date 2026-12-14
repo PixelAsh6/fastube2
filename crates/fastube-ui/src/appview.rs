@@ -87,6 +87,11 @@ pub enum MenuAction {
     AppendAll(Vec<QueueTrack>),
     Download(Vec<QueueTrack>),
     CopyText(String),
+    PinOutput {
+        name: String,
+        slot: usize,
+        clear: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -2098,6 +2103,24 @@ impl AppView {
     }
 
     /// Pins or unpins a device into slot A (index 0) or B (index 1).
+    /// Right-click menu target: pin/clear a specific A or B slot.
+    pub fn pin_output(&mut self, name: String, slot: usize, clear: bool) {
+        if clear {
+            self.device_pins[slot] = None;
+            self.toast(if slot == 0 {
+                "Unpinned A"
+            } else {
+                "Unpinned B"
+            });
+            return;
+        }
+        self.device_pins[slot] = Some(name.clone());
+        self.toast(format!(
+            "Quick switch {}: {name}",
+            if slot == 0 { "A" } else { "B" }
+        ));
+    }
+
     pub fn pin_device(&mut self, name: &str) {
         if self.device_pins[0].as_deref() == Some(name) {
             self.device_pins[0] = None;
@@ -2463,6 +2486,9 @@ impl AppView {
             MenuAction::CopyText(text) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                 self.toast("Link copied");
+            }
+            MenuAction::PinOutput { name, slot, clear } => {
+                self.pin_output(name, slot, clear);
             }
         }
     }
