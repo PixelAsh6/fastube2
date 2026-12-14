@@ -1,0 +1,11 @@
+# Gitleaks config: default rules plus an allowlist for captured InnerTube test
+# fixtures. Those JSON files are anonymous public YouTube responses; their base64
+# continuation/params tokens trip the generic-api-key detector but are not secrets.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Captured InnerTube test fixtures (public anonymous payloads)"
+paths = [
+  '''(?i)tests/fixtures/''',
+]
