@@ -71,31 +71,6 @@ pub struct Toast {
 
 // ---------- fixtures (sidebar/library placeholders until sign-in lands) ----------
 
-#[derive(Clone)]
-pub struct PlaylistRow {
-    pub name: &'static str,
-    pub owner: &'static str,
-    pub meta: &'static str,
-    pub art: u32,
-}
-
-#[rustfmt::skip]
-pub fn playlists() -> Vec<PlaylistRow> {
-    let hues = [0x2b1a4d, 0x1d4e89, 0x4d3800, 0x1a3a1a, 0x6d1a1a];
-    let names = [
-        ("Trap", "341 tracks"),
-        ("Vremuri Bune", "287 tracks"),
-        ("Vremuri Bune", "270 tracks"),
-        ("Electro & H4rd$style", "416 tracks"),
-        ("Ash | Metal & Breakcore", "1,583 tracks"),
-    ];
-    names
-        .iter()
-        .enumerate()
-        .map(|(i, (n, m))| PlaylistRow { name: n, owner: "PixelAsh", meta: m, art: hues[i % hues.len()] })
-        .collect()
-}
-
 pub const MOODS: [&str; 10] = [
     "Energize",
     "Relax",

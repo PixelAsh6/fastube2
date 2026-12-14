@@ -144,6 +144,11 @@ pub struct AppView {
     pub remote_snapshot_last: Option<Instant>,
     pub party_room_code: Option<String>,
     // M10 tray: events from the tray thread (Show/Quit) + its shutdown handle.
+    // Art-derived accent (overrides the named accent while a track is playing).
+    pub art_accent: Option<(u32, u32)>,
+    // Volume percent typed directly into the player bar.
+    pub volume_input: Entity<InputState>,
+    pub volume_sub: Option<gpui::Subscription>,
     pub tray_rx: Option<Receiver<crate::tray::TrayEvent>>,
     pub tray_shutdown: Option<Sender<()>>,
     pub close_to_tray: bool,
@@ -320,6 +325,7 @@ impl AppView {
         let (transfer_handle_tx, transfer_handle_rx) = std::sync::mpsc::channel();
         let spotify_link =
             cx.new(|cx| InputState::new(window, cx).placeholder("Paste a Spotify playlist link"));
+        let volume_input = cx.new(|cx| InputState::new(window, cx).placeholder("35"));
         let mut view = Self {
             history: vec![Route::Home],
             hist_pos: 0,
@@ -373,6 +379,9 @@ impl AppView {
             spotify_signed_in,
             signin_is_spotify: false,
             spotify_link,
+            art_accent: None,
+            volume_input,
+            volume_sub: None,
             remote: None,
             remote_snapshot_last: None,
             party_room_code: None,
@@ -521,13 +530,7 @@ impl AppView {
             .and_then(|p| self.art.get(p))
     }
 
-    /// Interim until real cover art (M3/M4): each track change cycles the accent pair, which
-    /// exercises the 450ms crossfade the art-palette will drive.
-    fn cycle_accent_for_track(&mut self) {
-        self.set_accent(self.accent.next());
-    }
-
-    fn open_slot(&mut self, idx: usize, style: OpenStyle) {
+    fn open_slot(&mut self, idx: usize, _style: OpenStyle) {
         let len = self.audio_playlist.len();
         if len == 0 {
             self.toast("Launch with --file <folder> for local playback");
@@ -537,18 +540,7 @@ impl AppView {
         let path = self.audio_playlist[idx].clone();
         // Engine ops borrow self.audio; finish them before touching &mut self again.
         let opened = self.audio.as_ref().map(|eng| {
-            if style == OpenStyle::Gapless {
-                use fastube_audio::{Style, Transition};
-                eng.set_transition(Transition {
-                    style: Style::Gapless,
-                    ..Transition::default()
-                });
-            }
             let result = eng.open_file(&path);
-            if style == OpenStyle::Gapless {
-                use fastube_audio::Transition;
-                eng.set_transition(Transition::default());
-            }
             let dur = eng.duration_secs();
             (result, dur)
         });
@@ -559,7 +551,6 @@ impl AppView {
         match opened {
             Ok(()) => {
                 self.audio_idx = idx;
-                self.cycle_accent_for_track();
                 let stem = path
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
@@ -575,7 +566,22 @@ impl AppView {
                     (dur > 0.0).then_some(dur),
                 );
                 self.track_changed(&title, &artist, "", dur);
-                self.toast(format!("Playing {stem}"));
+                // Embedded cover -> art cache + accent pipeline (path-keyed).
+                if let Some(cover_tx) = self.cover_tx.clone() {
+                    let path_for_cover = path.clone();
+                    std::thread::Builder::new()
+                        .name("fastube-local-cover".into())
+                        .spawn(move || {
+                            if let Some(bytes) =
+                                fastube_audio::decode::extract_cover(&path_for_cover)
+                            {
+                                cover_tx
+                                    .send((path_for_cover.to_string_lossy().into_owned(), bytes))
+                                    .ok();
+                            }
+                        })
+                        .ok();
+                }
             }
             Err(e) => self.toast(format!("Open failed: {e}")),
         }
@@ -835,8 +841,22 @@ impl AppView {
                 covers.push(c);
             }
         }
+        // Which cover belongs to the playing track (stream URL or local path key).
+        let current = self
+            .current_stream
+            .as_ref()
+            .and_then(|s| s.covers.first().cloned());
+        let local = self
+            .audio_playlist
+            .get(self.audio_idx)
+            .map(|p| p.to_string_lossy().into_owned());
         for (url, bytes) in covers {
             self.art.store_url_bytes(&url, &bytes);
+            if Some(&url) == current.as_ref() || Some(url.clone()) == local {
+                if let Some((a, b)) = crate::palette::extract_accent(&bytes) {
+                    self.apply_art_accent(a, b);
+                }
+            }
         }
     }
 
@@ -1587,7 +1607,6 @@ impl AppView {
                     let (title, artist, duration) =
                         (info.title.clone(), info.artist.clone(), info.duration_secs);
                     self.current_stream = Some(info);
-                    self.cycle_accent_for_track();
                     let (cover_url, key) = {
                         let stream = self.current_stream.as_ref();
                         (
@@ -1807,9 +1826,10 @@ impl AppView {
         }
     }
 
-    /// Current accent colors, interpolated during a crossfade.
+    /// Current accent colors, interpolated during a crossfade. The art-derived pair
+    /// overrides the named accent while a track plays.
     pub fn accent_rgb(&self) -> (u32, u32) {
-        let (a, b) = self.accent.pair_rgb();
+        let (a, b) = self.art_accent.unwrap_or_else(|| self.accent.pair_rgb());
         match self.accent_anim {
             Some((start, fa, fb)) => {
                 let t = (start.elapsed().as_secs_f64() / 0.45).clamp(0., 1.) as f32;
@@ -1819,6 +1839,16 @@ impl AppView {
         }
     }
 
+    /// Crossfade to the playing cover's extracted pair.
+    pub fn apply_art_accent(&mut self, a: u32, b: u32) {
+        if self.art_accent == Some((a, b)) {
+            return;
+        }
+        let (fa, fb) = self.accent_rgb();
+        self.accent_anim = Some((Instant::now(), fa, fb));
+        self.art_accent = Some((a, b));
+    }
+
     pub fn set_accent(&mut self, accent: Accent) {
         let (fa, fb) = self.accent_rgb();
         self.accent_anim = Some((Instant::now(), fa, fb));
@@ -1826,6 +1856,7 @@ impl AppView {
     }
 
     pub fn cycle_accent(&mut self) {
+        self.art_accent = None;
         self.set_accent(self.accent.next());
         self.toast(format!("Accent: {}", self.accent.name()));
     }
@@ -1974,6 +2005,24 @@ fn track_label(path: &std::path::Path) -> String {
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
+
+        // Volume typed straight into the player bar (Enter applies).
+        if self.volume_sub.is_none() {
+            self.volume_sub = Some(cx.subscribe(&self.volume_input, |this, _, event, cx| {
+                if matches!(
+                    event,
+                    gpui_kit::component::input::InputEvent::PressEnter { .. }
+                ) {
+                    let text = this.volume_input.read(cx).value().trim().to_string();
+                    let cleaned = text.trim_end_matches('%').to_string();
+                    if let Ok(v) = cleaned.parse::<i32>() {
+                        this.volume = v.clamp(0, 100);
+                        this.audio_push_gain();
+                    }
+                    cx.notify();
+                }
+            }));
+        }
 
         if self.fullscreen {
             // Catalog channels still drain while fullscreen (covers/lyrics arrive live).

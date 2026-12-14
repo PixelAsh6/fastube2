@@ -135,19 +135,10 @@ impl AppView {
                         .child("PLAYLISTS"),
                 )
                 .child(
-                    div().flex_1().min_h_0().children(
-                        crate::state::playlists()
-                            .iter()
-                            .enumerate()
-                            .map(|(i, p)| {
-                                let on = Box::new(cx.listener(|this, _, _, cx| {
-                                    this.toast("Your playlists arrive with sign-in (M4)");
-                                    cx.notify();
-                                }));
-                                self.playlist_row(i as u64, p.clone(), on)
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .children(self.sidebar_playlists(cx)),
                 )
             })
             .when(self.folded, |s| {
@@ -176,27 +167,7 @@ impl AppView {
                             self.nav_click(Route::Library, cx),
                             self.route() == Route::Library,
                         ))
-                        .children(
-                            crate::state::playlists()
-                                .iter()
-                                .take(4)
-                                .enumerate()
-                                .map(|(i, p)| {
-                                    div()
-                                        .id(ElementId::NamedInteger("fpl".into(), i as u64))
-                                        .mt(px(6.))
-                                        .size(px(34.))
-                                        .rounded(px(6.))
-                                        .bg(rgb(p.art))
-                                        .cursor_pointer()
-                                        .hover(|s| s.opacity(0.85))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.toast("Your playlists arrive with sign-in (M4)");
-                                            cx.notify();
-                                        }))
-                                })
-                                .collect::<Vec<_>>(),
-                        ),
+                        .children(self.rail_playlist_squares(cx)),
                 )
             })
     }
@@ -295,41 +266,129 @@ impl AppView {
         }))
     }
 
-    fn playlist_row(&self, i: u64, p: crate::state::PlaylistRow, on: OnClick) -> impl IntoElement {
-        div()
-            .id(ElementId::NamedInteger("pl".into(), i))
-            .cursor_pointer()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .px(px(10.))
-            .py(px(6.))
-            .mx(px(8.))
-            .mb(px(2.))
-            .rounded(px(8.))
-            .hover(|s| s.bg(rgba(0xFFFFFF1A)))
-            .on_click(on)
-            .child(div().size(px(36.)).rounded(px(6.)).bg(rgb(p.art)))
-            .child(
-                div()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba(0xFFFFFFFF))
-                            .truncate()
-                            .child(p.name),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgba(0xFFFFFF9E))
-                            .child(format!("{} - {}", p.owner, p.meta)),
-                    ),
-            )
+    /// Folded-rail playlist squares (real signed-in playlists only).
+    fn rail_playlist_squares(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let Some(sections) = self.library_feed.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut i = 0u64;
+        for (_, items) in sections {
+            for (meta, bytes) in items {
+                let Some(pid) = meta.playlist_id.clone() else {
+                    continue;
+                };
+                if i >= 4 {
+                    break;
+                }
+                let art = bytes
+                    .as_ref()
+                    .and_then(|_| meta.cover_url.as_deref())
+                    .and_then(|u| self.art.get_by_key(u));
+                let on = Box::new(cx.listener(move |this, _, _, cx| {
+                    this.open_playlist(pid.clone());
+                    cx.notify();
+                }));
+                out.push(
+                    div()
+                        .id(ElementId::NamedInteger("fpl".into(), i))
+                        .mt(px(6.))
+                        .size(px(34.))
+                        .rounded(px(6.))
+                        .overflow_hidden()
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.85))
+                        .on_click(on)
+                        .child(match art {
+                            Some(img) => gpui::img(crate::art::source(img))
+                                .size_full()
+                                .into_any_element(),
+                            None => div().size_full().bg(rgba(0xFFFFFF22)).into_any_element(),
+                        })
+                        .into_any_element(),
+                );
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// Real signed-in playlists for the sidebar (browseable items from the library
+    /// landing). Empty while signed out - no fixtures.
+    fn sidebar_playlists(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let Some(sections) = self.library_feed.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        let mut i = 0u64;
+        for (_, items) in sections {
+            for (meta, bytes) in items {
+                let Some(pid) = meta.playlist_id.clone() else {
+                    continue;
+                };
+                let art = bytes
+                    .as_ref()
+                    .and_then(|_| meta.cover_url.as_deref())
+                    .and_then(|u| self.art.get_by_key(u));
+                let on = Box::new(cx.listener(move |this, _, _, cx| {
+                    this.open_playlist(pid.clone());
+                    cx.notify();
+                }));
+                let name = meta.title.clone();
+                out.push(
+                    div()
+                        .id(ElementId::NamedInteger("pl".into(), i))
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .px(px(10.))
+                        .py(px(6.))
+                        .mx(px(8.))
+                        .mb(px(2.))
+                        .rounded(px(8.))
+                        .hover(|s| s.bg(rgba(0xFFFFFF1A)))
+                        .on_click(on)
+                        .child(match art {
+                            Some(img) => gpui::img(crate::art::source(img))
+                                .size(px(36.))
+                                .flex_none()
+                                .rounded(px(6.))
+                                .overflow_hidden()
+                                .into_any_element(),
+                            None => div()
+                                .size(px(36.))
+                                .flex_none()
+                                .rounded(px(6.))
+                                .bg(rgba(0xFFFFFF22))
+                                .into_any_element(),
+                        })
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba(0xFFFFFFFF))
+                                        .truncate()
+                                        .child(name),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(rgba(0xFFFFFF9E))
+                                        .child("Playlist"),
+                                ),
+                        )
+                        .into_any_element(),
+                );
+                i += 1;
+            }
+        }
+        out
     }
 
     // ---------- top bar (transparent over the content gradient) ----------
@@ -372,7 +431,8 @@ impl AppView {
                 "refresh",
                 true,
                 cx.listener(|this, _, _, cx| {
-                    this.toast("Reloaded");
+                    this.fetch_home_feed();
+                    this.toast("Refreshing feed");
                     cx.notify();
                 }),
             ))
@@ -394,6 +454,7 @@ impl AppView {
                     .child(ic("search", 16., t.fg3()))
                     .child(
                         gpui_kit::component::input::Input::new(&self.search)
+                            .appearance(false)
                             .h_full()
                             .flex_1(),
                     ),
@@ -504,7 +565,7 @@ impl AppView {
             .when(enabled, |s| {
                 s.hover(move |s| s.bg(rgba(0xFFFFFF26)).text_color(rgba(0xFFFFFFFF)))
             })
-            .when(!enabled, |s| s.opacity(0.35))
+            .when(!enabled, |s| s.opacity(0.5))
             .on_click(on)
             // GPUI svg paints only from the color set ON the svg element; pass it explicitly.
             // White-ish (not fg2 grey): the top bar sits on the bright accent gradient.
@@ -820,10 +881,19 @@ impl AppView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
-                                    .text_color(rgba(0xFFFFFFE6))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(format!("{}%", self.volume)),
+                                    .w(px(52.))
+                                    .h(px(26.))
+                                    .flex()
+                                    .items_center()
+                                    .px(px(8.))
+                                    .rounded(px(13.))
+                                    .bg(rgba(0xFFFFFF1A))
+                                    .child(
+                                        gpui_kit::component::input::Input::new(&self.volume_input)
+                                            .appearance(false)
+                                            .h_full()
+                                            .flex_1(),
+                                    ),
                             )
                             .child(self.pbtn(
                                 "pb-devices",
@@ -843,7 +913,6 @@ impl AppView {
                                     if this.lyrics_lit {
                                         this.queue_lit = false;
                                     }
-                                    this.toast("Lyrics panel lands in M5");
                                     cx.notify();
                                 }),
                             ))
@@ -856,7 +925,6 @@ impl AppView {
                                     if this.queue_lit {
                                         this.lyrics_lit = false;
                                     }
-                                    this.toast("Queue panel lands in M5");
                                     cx.notify();
                                 }),
                             ))
@@ -884,8 +952,8 @@ impl AppView {
         div()
             .id(id)
             .cursor_pointer()
-            .size(px(26.))
-            .rounded(px(13.))
+            .size(px(44.))
+            .rounded(px(22.))
             .flex()
             .items_center()
             .justify_center()
@@ -894,7 +962,7 @@ impl AppView {
             .on_click(on)
             .child(ic(
                 icon_name,
-                14.,
+                28.,
                 if lit { t.accent_a() } else { rgba(0xFFFFFFC2) },
             ))
     }

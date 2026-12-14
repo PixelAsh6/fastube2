@@ -144,49 +144,6 @@ impl AppView {
             .child(label)
     }
 
-    fn card(&self, i: usize, title: &'static str, sub: String, on: OnClick) -> impl IntoElement {
-        let t = self.theme();
-        let art = [
-            0x111111u32,
-            0x6d1a1a,
-            0x4d3800,
-            0x1d4e89,
-            0x2b1a4d,
-            0x0b3d3b,
-            0x1a3a1a,
-            0x560a0a,
-        ][i % 8];
-        div()
-            .id(ElementId::NamedInteger("card".into(), i as u64))
-            .cursor_pointer()
-            .flex_none()
-            .w(px(164.))
-            .items_start()
-            .on_click(on)
-            .child(
-                div()
-                    .size(px(164.))
-                    .rounded(px(10.))
-                    .bg(rgb(art))
-                    .hover(|s| s.opacity(0.88)),
-            )
-            .child(
-                div()
-                    .mt(px(8.))
-                    .text_size(px(13.))
-                    .text_color(t.fg())
-                    .truncate()
-                    .child(title),
-            )
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(t.fg3())
-                    .truncate()
-                    .child(sub),
-            )
-    }
-
     pub fn home(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .p(px(24.))
@@ -255,7 +212,14 @@ impl AppView {
             .flex_col()
             .gap(px(8.))
             .child(self.section_title_box(title))
-            .child(div().flex().flex_wrap().gap(px(12.)).children(tiles))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(px(12.))
+                    .children(tiles),
+            )
     }
 
     fn feed_tile(
@@ -294,20 +258,19 @@ impl AppView {
             .gap(px(6.))
             .hover(move |s| s.bg(rgba(0xFFFFFF14)))
             .on_click(on)
-            .child(match art {
-                Some(img) => gpui::img(crate::art::source(img))
-                    .w_full()
-                    .aspect_ratio(1.0)
+            .child(
+                div()
+                    .size(px(164.))
+                    .flex_none()
                     .rounded(px(8.))
                     .overflow_hidden()
-                    .into_any_element(),
-                None => div()
-                    .w_full()
-                    .aspect_ratio(1.0)
-                    .rounded(px(8.))
-                    .bg(rgb(0x0F3B52))
-                    .into_any_element(),
-            })
+                    .child(match art {
+                        Some(img) => gpui::img(crate::art::source(img))
+                            .size_full()
+                            .into_any_element(),
+                        None => div().size_full().bg(rgb(0x0F3B52)).into_any_element(),
+                    }),
+            )
             .child(
                 div()
                     .text_size(px(13.))
@@ -342,6 +305,7 @@ impl AppView {
         div()
             .flex()
             .flex_wrap()
+            .items_start()
             .gap(px(12.))
             .children((start..end).map(|slot| {
                 let slot = if len == 0 { slot } else { slot % len };
@@ -376,20 +340,19 @@ impl AppView {
                     .gap(px(6.))
                     .hover(move |s| s.bg(rgba(0xFFFFFF14)))
                     .on_click(on)
-                    .child(match art {
-                        Some(img) => gpui::img(crate::art::source(img))
-                            .w_full()
-                            .aspect_ratio(1.0)
+                    .child(
+                        div()
+                            .size(px(164.))
+                            .flex_none()
                             .rounded(px(8.))
                             .overflow_hidden()
-                            .into_any_element(),
-                        None => div()
-                            .w_full()
-                            .aspect_ratio(1.0)
-                            .rounded(px(8.))
-                            .bg(rgb(0x0F3B52))
-                            .into_any_element(),
-                    })
+                            .child(match art {
+                                Some(img) => gpui::img(crate::art::source(img))
+                                    .size_full()
+                                    .into_any_element(),
+                                None => div().size_full().bg(rgb(0x0F3B52)).into_any_element(),
+                            }),
+                    )
                     .child(
                         div()
                             .text_size(px(13.))
@@ -583,32 +546,9 @@ impl AppView {
                         "Sign in (Settings > Account) to see your playlists, liked songs and more."
                     };
                     div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(14.))
-                        .when(!signed_in, |s| {
-                            s.children(
-                                crate::state::playlists()
-                                    .iter()
-                                    .enumerate()
-                                    .map(|(i, p)| {
-                                        let on = cx.listener(|this, _, _, cx| {
-                                            this.toast("Your playlists arrive with sign-in");
-                                            cx.notify();
-                                        });
-                                        self.card(
-                                            i,
-                                            p.name,
-                                            format!("{} - {}", p.owner, p.meta),
-                                            Box::new(on),
-                                        )
-                                    })
-                                    .collect::<Vec<_>>(),
-                            )
-                        })
-                        .when(signed_in, |s| {
-                            s.child(div().text_size(px(13.)).text_color(t.fg3()).child(hint))
-                        })
+                        .text_size(px(13.))
+                        .text_color(t.fg3())
+                        .child(hint)
                         .into_any_element()
                 }
             })
@@ -973,6 +913,7 @@ impl AppView {
                             .border_color(t.line())
                             .child(
                                 gpui_kit::component::input::Input::new(&self.filter)
+                                    .appearance(false)
                                     .h_full()
                                     .flex_1(),
                             ),

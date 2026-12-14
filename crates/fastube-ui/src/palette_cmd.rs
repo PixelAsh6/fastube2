@@ -171,7 +171,7 @@ impl AppView {
                     .border_1()
                     .border_color(t.line())
                     .overflow_hidden()
-                    .on_click(cx.listener(|_, _, _, _| {}))
+                    .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                     .child(
                         div()
                             .border_b_1()
@@ -182,6 +182,7 @@ impl AppView {
                             .px(px(16.))
                             .child(
                                 gpui_kit::component::input::Input::new(&self.pal_input)
+                                    .appearance(false)
                                     .h_full()
                                     .flex_1(),
                             ),
@@ -310,7 +311,7 @@ impl AppView {
                     .border_1()
                     .border_color(t.line())
                     .overflow_hidden()
-                    .on_click(cx.listener(|_, _, _, _| {}))
+                    .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                     // left nav
                     .child(
                         div()
@@ -874,6 +875,7 @@ impl AppView {
                                     .px(px(12.))
                                     .child(
                                         gpui_kit::component::input::Input::new(&self.spotify_link)
+                                            .appearance(false)
                                             .h_full()
                                             .flex_1(),
                                     ),
@@ -1022,6 +1024,7 @@ impl AppView {
                                     .px(px(12.))
                                     .child(
                                         gpui_kit::component::input::Input::new(&self.discord_id_input)
+                                            .appearance(false)
                                             .h_full()
                                             .flex_1(),
                                     ),
@@ -1103,6 +1106,7 @@ impl AppView {
                                     .px(px(12.))
                                     .child(
                                         gpui_kit::component::input::Input::new(&self.lastfm_key_input)
+                                            .appearance(false)
                                             .h_full()
                                             .flex_1(),
                                     ),
@@ -1121,6 +1125,7 @@ impl AppView {
                                     .px(px(12.))
                                     .child(
                                         gpui_kit::component::input::Input::new(&self.lastfm_secret_input)
+                                            .appearance(false)
                                             .h_full()
                                             .flex_1(),
                                     ),
@@ -1239,11 +1244,6 @@ impl AppView {
             .and_then(|e| e.output_devices().ok())
             .map(|list| list.into_iter().map(|d| (d.name, d.is_default)).collect())
             .unwrap_or_default();
-        let others = [
-            ("Pixel phone".to_string(), "smartphone"),
-            ("DESKTOP-HOME".to_string(), "devices"),
-            ("Living Room TV".to_string(), "tv"),
-        ];
         let pins = self.device_pins.clone();
         div()
             .absolute()
@@ -1307,46 +1307,6 @@ impl AppView {
             .child(div().mx(px(8.)).my(px(4.)).h(px(1.)).bg(t.line()))
             .child(
                 div()
-                    .px(px(12.))
-                    .py(px(4.))
-                    .text_size(px(10.5))
-                    .text_color(t.fg3())
-                    .child("OTHER DEVICES"),
-            )
-            .children(
-                others
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (name, icn))| {
-                        let name_click = name.clone();
-                        let name_pin = name.clone();
-                        let icn = *icn;
-                        let on = cx.listener(move |this, _, _, cx| {
-                            this.toast(format!("{name_click} connects in M8 (remote devices)"));
-                            cx.notify();
-                        });
-                        let pin = cx.listener(move |this, _, _, cx| {
-                            this.pin_device(&name_pin);
-                            cx.notify();
-                        });
-                        device_row(
-                            ElementId::NamedInteger("odev".into(), i as u64),
-                            name.clone(),
-                            false,
-                            icn,
-                            &pins,
-                            t.fg2(),
-                            t.hover(),
-                            t.accent_a(),
-                            Box::new(on),
-                            Box::new(pin),
-                        )
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .child(div().mx(px(8.)).my(px(4.)).h(px(1.)).bg(t.line()))
-            .child(
-                div()
                     .p(px(8.))
                     .flex()
                     .flex_col()
@@ -1393,6 +1353,7 @@ impl AppView {
                                     .px(px(10.))
                                     .child(
                                         gpui_kit::component::input::Input::new(&self.invite_input)
+                                            .appearance(false)
                                             .h_full()
                                             .flex_1(),
                                     ),

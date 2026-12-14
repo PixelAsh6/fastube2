@@ -4,6 +4,7 @@ mod appview;
 mod art;
 mod assets;
 mod pages;
+mod palette;
 mod palette_cmd;
 mod panels;
 mod state;
