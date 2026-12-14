@@ -20,6 +20,16 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: test
         run: cargo test --locked
+      - name: build app
+        run: cargo build --release -p fastube-ui -p fastube-signin
+      - name: upload app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fastube-windows
+          path: |
+            target/release/fastube.exe
+            target/release/fastube-signin.exe
+          retention-days: 14
   licenses:
     # cargo-deny-action is a container action, which GitHub only supports on Linux runners
     runs-on: ubuntu-latest
