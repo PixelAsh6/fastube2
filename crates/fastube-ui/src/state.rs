@@ -10,6 +10,8 @@ pub enum Route {
     /// The browse id (MPREbpf... / VL...) carried into the playlist page.
     Playlist(String),
     Search,
+    /// Post-transfer doubtful-match review (Spotify import).
+    Review,
 }
 
 pub fn history_push(history: &mut Vec<Route>, pos: &mut usize, route: Route) {

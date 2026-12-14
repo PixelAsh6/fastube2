@@ -187,8 +187,15 @@ pub fn match_track(sp: &SpotifyTrack) -> Result<MatchResult, String> {
 pub enum TransferEvent {
     /// (index, total, matched, doubtful, not_found, current track title)
     Progress(usize, usize, usize, usize, usize, String),
-    Doubtful(String, String), // track, best candidate title
-    Done(String, String),     // playlist id, name
+    /// Track + the top candidates for the review UI (first 5).
+    Doubtful {
+        track_title: String,
+        track_artist: String,
+        candidates: Vec<TrackMeta>,
+    },
+    Done(String, String), // playlist id, name
+    /// Review picks applied to the playlist (count).
+    ReviewApplied(usize),
     Failed(String),
 }
 

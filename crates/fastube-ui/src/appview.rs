@@ -37,6 +37,15 @@ pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
 pub type SigninEvent = Result<bool, String>;
 pub type LibraryEvent = Result<Vec<FeedSection>, String>;
 pub type LyricsEvent = Result<Option<fastube_core::lyrics::Lyrics>, String>;
+/// One doubtful match awaiting a pick (or a skip).
+pub struct ReviewItem {
+    pub track_title: String,
+    pub track_artist: String,
+    pub candidates: Vec<fastube_core::TrackMeta>,
+    /// Index into candidates; None = skipped.
+    pub picked: Option<usize>,
+}
+
 pub type DownloadJob = fastube_core::downloads::DownloadJob;
 pub type DownloadEvent = fastube_core::downloads::DownloadEvent;
 
@@ -144,6 +153,9 @@ pub struct AppView {
     pub scrobble_started_at: Option<u64>,
     /// (artist, track, album, duration) of the current track for the scrobble.
     pub scrobble_meta: Option<(String, String, String, f64)>,
+    // Spotify import review: doubtful matches awaiting a pick (M7 follow-through).
+    pub review_items: Vec<ReviewItem>,
+    pub review_playlist_id: Option<String>,
     // M9 guest mode: joined another host; in-sync local playback mirrors the host.
     pub guest: Option<fastube_remote::iroh_tx::GuestHandle>,
     pub guest_last_video: Option<String>,
@@ -370,6 +382,8 @@ impl AppView {
             scrobble_creds,
             scrobble_started_at: None,
             scrobble_meta: None,
+            review_items: Vec::new(),
+            review_playlist_id: None,
             guest: None,
             guest_last_video: None,
             invite_input: cx
@@ -932,6 +946,8 @@ impl AppView {
         let events = self.transfer_tx.clone();
         let handle_tx = self.transfer_handle_tx.clone();
         self.transfer_done = None;
+        self.review_items.clear();
+        self.review_playlist_id = None;
         self.transfer_progress = Some((0, 0, 0, 0, 0, "Fetching playlist...".into()));
         std::thread::Builder::new()
             .name("fastube-transfer-start".into())
@@ -1291,14 +1307,40 @@ impl AppView {
                 fastube_core::spotify::TransferEvent::Progress(i, total, m, d, n, current) => {
                     self.transfer_progress = Some((i, total, m, d, n, current));
                 }
-                fastube_core::spotify::TransferEvent::Doubtful(track, best) => {
-                    eprintln!("transfer doubtful: {track} (best: {best})");
+                fastube_core::spotify::TransferEvent::Doubtful {
+                    track_title,
+                    track_artist,
+                    candidates,
+                } => {
+                    self.review_items.push(ReviewItem {
+                        track_title,
+                        track_artist,
+                        candidates,
+                        picked: None,
+                    });
                 }
                 fastube_core::spotify::TransferEvent::Done(id, name) => {
                     self.transfer_done = Some(format!("{name} (id {id})"));
                     self.transfer_progress = None;
                     self.transfer_cancel = None;
-                    self.toast(format!("Imported playlist: {name}"));
+                    if self.review_items.is_empty() {
+                        self.toast(format!("Imported playlist: {name}"));
+                    } else {
+                        self.review_playlist_id = Some(id);
+                        self.navigate(Route::Review);
+                        self.toast(format!(
+                            "{name} imported - {} tracks need a pick",
+                            self.review_items.len()
+                        ));
+                    }
+                }
+                fastube_core::spotify::TransferEvent::ReviewApplied(count) => {
+                    self.review_items.clear();
+                    self.review_playlist_id = None;
+                    if self.route() == Route::Review {
+                        self.navigate(Route::Home);
+                    }
+                    self.toast(format!("Applied {count} picks"));
                 }
                 fastube_core::spotify::TransferEvent::Failed(e) => {
                     self.transfer_progress = None;

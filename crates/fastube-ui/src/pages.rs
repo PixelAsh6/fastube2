@@ -27,6 +27,7 @@ impl AppView {
             Route::Library => self.library(window, cx).into_any_element(),
             Route::Playlist(id) => self.playlist(id, window, cx).into_any_element(),
             Route::Search => self.search_results_page(cx).into_any_element(),
+            Route::Review => self.review_page(window, cx).into_any_element(),
         }
     }
 
@@ -611,6 +612,167 @@ impl AppView {
                         .into_any_element()
                 }
             })
+            })
+    }
+
+    /// Post-transfer review: pick a candidate (or skip) per doubtful track, then
+    /// apply the picks to the freshly created playlist.
+    pub fn review_page(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = self.theme();
+        let items = self.review_items.clone();
+        let pending = self.review_playlist_id.is_some();
+
+        div()
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .font_family("Figtree")
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(24.))
+                    .text_color(t.fg())
+                    .child(format!("Review doubtful matches ({})", items.len())),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(t.fg3())
+                    .child("Click a candidate to pick it, or Skip. Applying adds the picks to the imported playlist."),
+            )
+            .children(items.iter().enumerate().map(|(i, item)| {
+                let t = self.theme();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(t.raised())
+                    .border_1()
+                    .border_color(t.line())
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .child(format!("{} - {}", item.track_title, item.track_artist)),
+                    )
+                    .child(div().flex().flex_col().gap(px(2.)).children(
+                        item.candidates.iter().enumerate().map(|(ci, cand)| {
+                            let t = self.theme();
+                            let picked = item.picked == Some(ci);
+                            div()
+                                .id(gpui::ElementId::NamedInteger(
+                                    "rcand".into(),
+                                    (i * 100 + ci) as u64,
+                                ))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .px(px(8.))
+                                .py(px(5.))
+                                .rounded(px(6.))
+                                .text_size(px(12.5))
+                                .when(picked, |s| {
+                                    s.bg(t.accent_a()).text_color(rgb(0x101014))
+                                })
+                                .when(!picked, |s| {
+                                    s.text_color(t.fg2()).hover(move |s| s.bg(t.hover()))
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(item) = this.review_items.get_mut(i) {
+                                        item.picked = if item.picked == Some(ci) { None } else { Some(ci) };
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(if picked { "* " } else { "" }.to_string()
+                                    + &format!("{} - {}", cand.title, cand.artist))
+                        })
+                        .collect::<Vec<_>>(),
+                    ))
+                    .child(
+                        div()
+                            .id(gpui::ElementId::NamedInteger("rskip".into(), i as u64))
+                            .cursor_pointer()
+                            .text_size(px(11.5))
+                            .text_color(t.fg3())
+                            .hover(move |s| s.text_color(t.fg()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(item) = this.review_items.get_mut(i) {
+                                    item.picked = None;
+                                    item.candidates.clear(); // mark skipped visually
+                                }
+                                cx.notify();
+                            }))
+                            .child("Skip this track"),
+                    )
+            }))
+            .when(pending && !items.is_empty(), |s| {
+                s.child(
+                    div()
+                        .id("review-apply")
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h(px(40.))
+                        .rounded(px(20.))
+                        .bg(t.accent_a())
+                        .text_color(rgb(0x101014))
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(13.))
+                        .hover(|s| s.opacity(0.92))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let picks: Vec<String> = this
+                                .review_items
+                                .iter()
+                                .filter_map(|item| {
+                                    item.picked
+                                        .and_then(|ci| item.candidates.get(ci))
+                                        .map(|c| c.id.clone())
+                                })
+                                .collect();
+                            let Some(pid) = this.review_playlist_id.clone() else {
+                                return;
+                            };
+                            if picks.is_empty() {
+                                this.toast("No picks to apply");
+                                cx.notify();
+                                return;
+                            }
+                            let events = this.transfer_tx.clone();
+                            let count = picks.len();
+                            std::thread::Builder::new()
+                                .name("fastube-review-apply".into())
+                                .spawn(move || {
+                                    let result =
+                                        fastube_core::innertube::add_playlist_items(&pid, &picks);
+                                    match result {
+                                        Ok(()) => {
+                                            let _ = events.send(
+                                                fastube_core::spotify::TransferEvent::ReviewApplied(count),
+                                            );
+                                        }
+                                        Err(e) => {
+                                            let _ = events.send(
+                                                fastube_core::spotify::TransferEvent::Failed(e),
+                                            );
+                                        }
+                                    }
+                                })
+                                .ok();
+                            this.toast(format!("Applying {count} picks..."));
+                            cx.notify();
+                        }))
+                        .child("Apply picks"),
+                )
             })
     }
 
