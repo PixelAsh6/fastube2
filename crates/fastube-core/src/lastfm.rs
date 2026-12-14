@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 pub const CRED_TARGET: &str = "FasTUBE/LastfmSession";
 pub const API_ROOT: &str = "https://ws.audioscrobbler.com/2.0/";
 
+#[derive(Clone)]
 pub struct Credentials {
     pub api_key: String,
     pub api_secret: String,

@@ -263,6 +263,30 @@ impl AppView {
             fastube_core::secrets::load_target(fastube_core::secrets::SPOTIFY_TARGET)
                 .map(|c| c.is_some())
                 .unwrap_or(false);
+        // Integrations (M10): both inert until configured in Settings > Connections.
+        let settings = fastube_core::Settings::load();
+        let rpc_tx = if settings.discord_enabled && !settings.discord_client_id.is_empty() {
+            match fastube_core::rich_presence::start_worker(settings.discord_client_id.clone()) {
+                Ok(tx) => Some(tx),
+                Err(e) => {
+                    eprintln!("rpc worker unavailable: {e}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let scrobble_creds = if settings.lastfm_enabled
+            && !settings.lastfm_api_key.is_empty()
+            && !settings.lastfm_api_secret.is_empty()
+        {
+            Some(fastube_core::lastfm::Credentials {
+                api_key: settings.lastfm_api_key.clone(),
+                api_secret: settings.lastfm_api_secret.clone(),
+            })
+        } else {
+            None
+        };
         let (transfer_tx, transfer_rx) = std::sync::mpsc::channel();
         let (transfer_handle_tx, transfer_handle_rx) = std::sync::mpsc::channel();
         let spotify_link =
