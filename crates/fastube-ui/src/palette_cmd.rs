@@ -52,17 +52,17 @@ fn entries(view: &AppView) -> Vec<Entry> {
         Entry {
             label: "Settings > Account".into(),
             icon: "user",
-            cmd: Cmd::SettingsTab(0),
+            cmd: Cmd::SettingsTab(3),
         },
         Entry {
             label: "Settings > Playback".into(),
             icon: "play",
-            cmd: Cmd::SettingsTab(1),
+            cmd: Cmd::SettingsTab(0),
         },
         Entry {
             label: "Settings > Sound".into(),
             icon: "volume-2",
-            cmd: Cmd::SettingsTab(2),
+            cmd: Cmd::SettingsTab(1),
         },
         Entry {
             label: "Settings > Appearance".into(),
@@ -290,15 +290,113 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme();
-        let tabs = [
-            "Account",
-            "Playback",
-            "Sound",
-            "Appearance",
-            "Connections",
-            "Shortcuts",
+        let query = self.settings_search.read(cx).value().trim().to_lowercase();
+        // (group, label, icon, tab index) - ytm-rs order with FasTUBE's sections
+        let tabs: Vec<(&'static str, &'static str, &'static str, usize)> = vec![
+            ("LISTENING", "Playback", "play", 0),
+            ("LISTENING", "Sound", "volume-2", 1),
+            ("LOOK", "Appearance", "sun", 2),
+            ("ACCOUNTS", "Account", "user", 3),
+            ("ACCOUNTS", "Connections", "queue", 4),
+            ("APP", "General", "gear", 5),
+            ("APP", "Downloads", "download", 6),
+            ("APP", "Keyboard shortcuts", "keyboard", 7),
+            ("APP", "Advanced", "wrench", 8),
+            ("APP", "About", "info", 9),
         ];
         let tab = self.settings_tab.min(tabs.len() - 1);
+        let current = tabs[tab].1;
+        let mut nav = div()
+            .w(px(236.))
+            .flex_none()
+            .h_full()
+            .border_r_1()
+            .border_color(t.line())
+            .p(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .h(px(34.))
+                    .mb(px(10.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .rounded(px(9.))
+                    .bg(rgba(0xFFFFFF0A))
+                    .child(ic("search", 14., t.fg3()))
+                    .child(
+                        gpui_kit::component::input::Input::new(&self.settings_search)
+                            .appearance(false)
+                            .h_full()
+                            .flex_1(),
+                    ),
+            );
+        let mut last_group = "";
+        for (group, label, icon, index) in &tabs {
+            if !query.is_empty() && !label.to_lowercase().contains(&query) {
+                continue;
+            }
+            if group != last_group {
+                last_group = group;
+                nav = nav.child(
+                    div()
+                        .pt(px(12.))
+                        .pb(px(4.))
+                        .px(px(8.))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.fg3())
+                        .child(*group),
+                );
+            }
+            let on = *index == tab;
+            nav = nav.child(
+                div()
+                    .id(gpui::ElementId::NamedInteger(
+                        "settab".into(),
+                        *index as u64,
+                    ))
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(12.))
+                    .h(px(32.))
+                    .rounded(px(8.))
+                    .text_size(px(13.5))
+                    .when(on, |s| {
+                        s.bg(rgba(0xFFFFFF17))
+                            .text_color(t.fg())
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(!on, |s| s.text_color(t.fg2()))
+                    .hover(move |s| s.bg(rgba(0xFFFFFF0D)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings_tab = *index;
+                        cx.notify();
+                    }))
+                    .child(ic(icon, 16., if on { t.accent_a() } else { t.fg2() }))
+                    .child(*label),
+            );
+        }
+
+        let body = match tab {
+            5 => self.general_settings(cx).into_any_element(),
+            6 => self.downloads_settings(cx).into_any_element(),
+            7 => self.shortcuts_settings(cx).into_any_element(),
+            8 => self.advanced_settings(cx).into_any_element(),
+            9 => self.about_settings(cx).into_any_element(),
+            4 => self.connections_settings(cx).into_any_element(),
+            3 => self.account_settings(cx).into_any_element(),
+            2 => self.appearance_settings(cx).into_any_element(),
+            1 => self.sound_settings(cx).into_any_element(),
+            _ => self.playback_settings(cx).into_any_element(),
+        };
+
         div()
             .id("set-ov")
             .size_full()
@@ -315,84 +413,406 @@ impl AppView {
             .child(
                 div()
                     .id("set-box")
-                    .w(px(760.))
-                    .h(px(520.))
-                    .max_w(relative(0.94))
-                    .max_h(relative(0.9))
+                    .max_w(px(1180.))
+                    .max_h(px(860.))
+                    .w(relative(0.9))
+                    .h(relative(0.86))
+                    .min_w(px(700.))
+                    .min_h(px(480.))
                     .flex()
+                    .flex_col()
                     .rounded(px(14.))
                     .bg(t.surface())
                     .border_1()
                     .border_color(t.line())
                     .overflow_hidden()
                     .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
-                    // left nav
+                    // header: breadcrumb + close
                     .child(
                         div()
-                            .w(px(210.))
-                            .flex_none()
-                            .h_full()
-                            .border_r_1()
-                            .border_color(t.line())
-                            .p(px(10.))
+                            .h(px(56.))
+                            .px(px(24.))
                             .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .children(
-                                tabs.iter()
-                                    .enumerate()
-                                    .map(|(i, name)| {
-                                        let on = i == tab;
-                                        div()
-                                            .id(ElementId::NamedInteger("settab".into(), i as u64))
-                                            .cursor_pointer()
-                                            .px(px(10.))
-                                            .py(px(8.))
-                                            .rounded(px(8.))
-                                            .text_size(px(13.))
-                                            .when(on, |s| {
-                                                s.bg(t.hover())
-                                                    .text_color(t.fg())
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                            })
-                                            .when(!on, |s| s.text_color(t.fg2()))
-                                            .hover(move |s| s.bg(t.hover()))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.settings_tab = i;
-                                                cx.notify();
-                                            }))
-                                            .child(*name)
-                                    })
-                                    .collect::<Vec<_>>(),
+                            .items_center()
+                            .gap(px(8.))
+                            .border_b_1()
+                            .border_color(t.line())
+                            .child(
+                                div()
+                                    .text_size(px(14.5))
+                                    .text_color(t.fg2())
+                                    .child("Settings"),
+                            )
+                            .child(ic("chev-right", 14., t.fg3()))
+                            .child(
+                                div()
+                                    .text_size(px(14.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.fg())
+                                    .child(current),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .id("set-close")
+                                    .cursor_pointer()
+                                    .p(px(6.))
+                                    .rounded(px(8.))
+                                    .hover(move |s| s.bg(rgba(0xFFFFFF14)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.settings_open = false;
+                                        cx.notify();
+                                    }))
+                                    .child(ic("x", 16., t.fg2())),
                             ),
                     )
-                    // body
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .p(px(26.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(12.))
-                            .child(match tab {
-                                5 => self.shortcuts_settings(cx).into_any_element(),
-                                4 => self.connections_settings(cx).into_any_element(),
-                                3 => self.appearance_settings(cx).into_any_element(),
-                                2 => self.sound_settings(cx).into_any_element(),
-                                1 => self.playback_settings(cx).into_any_element(),
-                                0 => self.account_settings(cx).into_any_element(),
-                                _ => {
-                                    let t = self.theme();
-                                    div()
-                                        .text_size(px(13.))
-                                        .text_color(t.fg3())
-                                        .child("Filled in M7 (full settings).")
-                                        .into_any_element()
-                                }
-                            }),
+                        div().flex_1().min_h_0().flex().child(nav).child(
+                            div().flex_1().min_w_0().overflow_y_scroll().child(
+                                div()
+                                    .max_w(px(760.))
+                                    .mx_auto()
+                                    .p(px(32.))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(24.))
+                                    .child(body),
+                            ),
+                        ),
                     ),
             )
+    }
+
+    // ---- settings building blocks (card rows per the ytm-rs parity spec) ----
+
+    fn setting_card(&self, title: &str, rows: Vec<gpui::AnyElement>) -> impl IntoElement + use<> {
+        let t = self.theme();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .text_size(px(17.))
+                    .font_family("Figtree")
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(t.fg())
+                    .child(title.to_string()),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .rounded(px(14.))
+                    .bg(rgba(0xFFFFFF08))
+                    .border_1()
+                    .border_color(t.line())
+                    .children(rows),
+            )
+    }
+
+    fn setting_row(
+        &self,
+        label: &str,
+        desc: &str,
+        control: gpui::AnyElement,
+    ) -> impl IntoElement + use<> {
+        let t = self.theme();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(20.))
+            .px(px(20.))
+            .py(px(14.))
+            .min_h(px(58.))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(14.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .child(label.to_string()),
+                    )
+                    .when(!desc.is_empty(), |col| {
+                        col.child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(t.fg2())
+                                .child(desc.to_string()),
+                        )
+                    }),
+            )
+            .child(control)
+    }
+
+    fn toggle_control(
+        &self,
+        on: bool,
+        id: &'static str,
+        cx: &mut Context<Self>,
+        on_change: impl Fn(&mut AppView, &mut Context<AppView>) + 'static,
+    ) -> impl IntoElement + use<> {
+        let t = self.theme();
+        div()
+            .id(id)
+            .cursor_pointer()
+            .w(px(44.))
+            .h(px(26.))
+            .rounded(px(13.))
+            .relative()
+            .when(on, |s| s.bg(t.accent_a()))
+            .when(!on, |s| s.bg(t.hover()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                on_change(this, cx);
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(3.))
+                    .when(on, |k| k.right(px(3.)))
+                    .when(!on, |k| k.left(px(3.)))
+                    .size(px(20.))
+                    .rounded_full()
+                    .bg(rgba(0xFFFFFFFFFF)),
+            )
+    }
+
+    fn dropdown_control(
+        &mut self,
+        value: String,
+        options: Vec<String>,
+        slot: u8,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let t = self.theme();
+        let items: Vec<crate::appview::MenuItem> = options
+            .into_iter()
+            .map(|opt| crate::appview::MenuItem {
+                label: opt.clone(),
+                icon: "chev-right",
+                action: crate::appview::MenuAction::PickOption { slot, value: opt },
+            })
+            .collect();
+        div()
+            .id(gpui::ElementId::NamedInteger("setdd".into(), slot as u64))
+            .cursor_pointer()
+            .h(px(36.))
+            .min_w(px(180.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .rounded(px(10.))
+            .bg(rgba(0xFFFFFF14))
+            .text_size(px(14.))
+            .text_color(t.fg())
+            .hover(move |s| s.bg(rgba(0xFFFFFF22)))
+            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                let pos = event.position();
+                let items = items.clone();
+                this.open_menu(pos.x.0, pos.y.0, items);
+                cx.notify();
+            }))
+            .child(div().flex_1().truncate().child(value))
+            .child(ic("chev-right", 14., t.fg2()))
+    }
+
+    // ---- new tabs ----
+
+    fn general_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let settings = fastube_core::Settings::load();
+        let close_toggle =
+            self.toggle_control(settings.close_to_tray, "set-close-tray", cx, |this, cx| {
+                let mut settings = fastube_core::Settings::load();
+                settings.close_to_tray = !settings.close_to_tray;
+                let _ = settings.save();
+                this.close_to_tray = settings.close_to_tray;
+                this.toast("Takes full effect after a restart");
+            });
+        let start_page = settings.start_page.clone();
+        let dd = self.dropdown_control(
+            start_page.clone(),
+            vec![
+                "Home".to_string(),
+                "Explore".to_string(),
+                "Library".to_string(),
+            ],
+            0,
+            cx,
+        );
+        self.setting_card(
+            "Window",
+            vec![
+                self.setting_row(
+                    "Close to tray",
+                    "Closing the window hides it to the tray instead of exiting.",
+                    close_toggle.into_any_element(),
+                )
+                .into_any_element(),
+                self.setting_row(
+                    "Open on",
+                    "The page FasTUBE opens on at launch.",
+                    dd.into_any_element(),
+                )
+                .into_any_element(),
+            ],
+        )
+        .into_any_element()
+    }
+
+    fn downloads_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let dir = fastube_core::downloads::downloads_dir();
+        let dir_text = dir.to_string_lossy().into_owned();
+        let dir_for_btn = dir.clone();
+        let open_btn = {
+            let t = self.theme();
+            div()
+                .id("set-open-dl")
+                .cursor_pointer()
+                .h(px(36.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .rounded(px(10.))
+                .bg(rgba(0xFFFFFF14))
+                .text_size(px(13.5))
+                .text_color(t.fg())
+                .hover(move |s| s.bg(rgba(0xFFFFFF22)))
+                .on_click(move |_, _, _| {
+                    let _ = std::process::Command::new("explorer")
+                        .arg(dir_for_btn.to_string_lossy().into_owned())
+                        .spawn();
+                })
+                .child("Open folder")
+        };
+        let _ = cx;
+        self.setting_card(
+            "Downloads",
+            vec![
+                self.setting_row(
+                    "Download folder",
+                    "Songs download here once, deduped by video id, and play from disk.",
+                    div()
+                        .text_size(px(13.))
+                        .text_color(t.fg2())
+                        .truncate()
+                        .max_w(px(300.))
+                        .child(dir_text)
+                        .into_any_element(),
+                )
+                .into_any_element(),
+                self.setting_row(
+                    "Folder",
+                    "Open the download store in Explorer.",
+                    open_btn.into_any_element(),
+                )
+                .into_any_element(),
+            ],
+        )
+        .into_any_element()
+    }
+
+    fn advanced_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let engine_text = if self.resolver.is_some() {
+            "InnerTube fast path, yt-dlp fallback ready"
+        } else {
+            "Resolver unavailable this run"
+        };
+        let data_dir = fastube_core::downloads::downloads_dir();
+        let dir_for_btn = data_dir.clone();
+        let t = self.theme();
+        let _ = cx;
+        self.setting_card(
+            "Advanced",
+            vec![
+                self.setting_row(
+                    "Engine",
+                    "How streams resolve (fast path with automatic fallback).",
+                    div()
+                        .text_size(px(13.))
+                        .text_color(t.fg2())
+                        .child(engine_text.to_string())
+                        .into_any_element(),
+                )
+                .into_any_element(),
+                self.setting_row(
+                    "Data folder",
+                    "Where settings, cache and downloads live.",
+                    {
+                        let open_btn = div()
+                            .id("set-open-data")
+                            .cursor_pointer()
+                            .h(px(36.))
+                            .px(px(14.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(10.))
+                            .bg(rgba(0xFFFFFF14))
+                            .text_size(px(13.5))
+                            .text_color(t.fg())
+                            .hover(move |s| s.bg(rgba(0xFFFFFF22)))
+                            .on_click(move |_, _, _| {
+                                let _ = std::process::Command::new("explorer")
+                                    .arg(dir_for_btn.to_string_lossy().into_owned())
+                                    .spawn();
+                            })
+                            .child("Open folder");
+                        open_btn.into_any_element()
+                    },
+                )
+                .into_any_element(),
+            ],
+        )
+        .into_any_element()
+    }
+
+    fn about_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let t = self.theme();
+        let _ = cx;
+        let version = format!("FasTUBE v{}", env!("CARGO_PKG_VERSION"));
+        let copy_btn = div()
+            .id("set-copy-repo")
+            .cursor_pointer()
+            .h(px(36.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .rounded(px(10.))
+            .bg(rgba(0xFFFFFF14))
+            .text_size(px(13.5))
+            .text_color(t.fg())
+            .hover(move |s| s.bg(rgba(0xFFFFFF22)))
+            .child("Copy repository link");
+        self.setting_card(
+            "About",
+            vec![
+                self.setting_row(
+                    "Version",
+                    "FasTUBE for Windows, MIT. Built fresh in Rust with GPUI.",
+                    div()
+                        .text_size(px(13.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.fg())
+                        .child(version)
+                        .into_any_element(),
+                )
+                .into_any_element(),
+                self.setting_row(
+                    "Project",
+                    "PixelAsh6/fastube2 on GitHub.",
+                    copy_btn.into_any_element(),
+                )
+                .into_any_element(),
+            ],
+        )
+        .into_any_element()
     }
 
     /// Playback tab: transition engine (moved from Sound per the settings plan).

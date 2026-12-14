@@ -539,7 +539,7 @@ impl AppView {
                                     .hover(|s| s.opacity(0.9))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.settings_open = true;
-                                        this.settings_tab = 0;
+                                        this.settings_tab = 3;
                                         cx.notify();
                                     }))
                                     .child(

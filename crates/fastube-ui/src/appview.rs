@@ -205,6 +205,8 @@ pub struct AppView {
     pending_covers: std::collections::HashSet<String>,
     /// Open context menu (playlist page rows and headers).
     pub menu: Option<MenuState>,
+    /// Settings search input (filters the nav in the full-window settings).
+    pub settings_search: Entity<InputState>,
     pub home_feed: Option<Vec<FeedSection>>,
     pub playlist_tx: Option<Sender<PlaylistEvent>>,
     pub playlist_rx: Option<Receiver<PlaylistEvent>>,
@@ -438,14 +440,21 @@ impl AppView {
             (None, None)
         };
         let close_to_tray = settings.close_to_tray;
+        let start_route = match settings.start_page.as_str() {
+            "Explore" => Route::Explore,
+            "Library" => Route::Library,
+            _ => Route::Home,
+        };
         let autoplay = settings.autoplay;
         let (transfer_tx, transfer_rx) = std::sync::mpsc::channel();
         let (transfer_handle_tx, transfer_handle_rx) = std::sync::mpsc::channel();
         let spotify_link =
             cx.new(|cx| InputState::new(window, cx).placeholder("Paste a Spotify playlist link"));
         let volume_input = cx.new(|cx| InputState::new(window, cx).placeholder("35"));
+        let settings_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Search settings"));
         let mut view = Self {
-            history: vec![Route::Home],
+            history: vec![start_route],
             hist_pos: 0,
             mode: ThemeMode::Dark,
             accent: Accent::Teal,
@@ -2490,6 +2499,14 @@ impl AppView {
             MenuAction::PinOutput { name, slot, clear } => {
                 self.pin_output(name, slot, clear);
             }
+            MenuAction::PickOption { slot, value } => {
+                if slot == 0 {
+                    let mut settings = fastube_core::Settings::load();
+                    settings.start_page = value.clone();
+                    let _ = settings.save();
+                    self.toast(format!("Start page: {value} (applies after a restart)"));
+                }
+            }
         }
     }
 
@@ -2593,7 +2610,7 @@ impl AppView {
             Cmd::ThemeToggle => {
                 self.palette_open = false;
                 self.settings_open = true;
-                self.settings_tab = 3;
+                self.settings_tab = 2;
             }
             Cmd::AccentCycle => self.cycle_accent(),
             Cmd::Devices => {

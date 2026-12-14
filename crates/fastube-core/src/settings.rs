@@ -31,6 +31,8 @@ pub struct Settings {
     pub autoplay: bool,
     /// Whether the "Up next" panel was open at last exit.
     pub queue_open: bool,
+    /// First page on launch: "Home" / "Explore" / "Library".
+    pub start_page: String,
 }
 
 impl Default for Settings {
