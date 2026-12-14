@@ -99,8 +99,15 @@ fn main() {
     fastube_core::crash::install();
     application().with_assets(Assets).run(|cx: &mut App| {
         init(cx);
-        // gpui-component paints its Inputs from its own global theme; default is light.
-        gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
+        // Body font: Inter everywhere (the ytm-rs parity decision; Figtree stays display).
+        let _ = cx.text_system().add_fonts(vec![
+            Cow::Borrowed(assets::INTER_REGULAR),
+            Cow::Borrowed(assets::INTER_MEDIUM),
+            Cow::Borrowed(assets::INTER_SEMIBOLD),
+            Cow::Borrowed(assets::INTER_BOLD),
+        ]);
+        // gpui-kit paints its Inputs from its own global theme; default is light.
+        crate::theme::sync_kit(crate::theme::ThemeMode::Dark, cx);
         // Without an AppUserModelID the Windows media overlay shows "Unknown app".
         unsafe {
             let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(
@@ -126,27 +133,21 @@ fn main() {
             ..Default::default()
         };
         let playlist = audio_playlist_from_args();
-        let audio = if playlist.is_empty() {
-            None
-        } else {
-            match AudioEngine::new() {
-                Ok(pair) => Some(pair),
-                Err(e) => {
-                    eprintln!("audio engine unavailable: {e}");
-                    None
-                }
+        // Engine and resolver always run: `--file` only seeds the queue. Without this the
+        // app had no devices and could not play at all on a normal launch.
+        let audio = match AudioEngine::new() {
+            Ok(pair) => Some(pair),
+            Err(e) => {
+                eprintln!("audio engine unavailable: {e}");
+                None
             }
         };
-        let resolver = if audio.is_some() {
-            match fastube_core::Resolver::start() {
-                Ok(r) => Some(std::sync::Arc::new(r)),
-                Err(e) => {
-                    eprintln!("resolver unavailable: {e}");
-                    None
-                }
+        let resolver = match fastube_core::Resolver::start() {
+            Ok(r) => Some(std::sync::Arc::new(r)),
+            Err(e) => {
+                eprintln!("resolver unavailable: {e}");
+                None
             }
-        } else {
-            None
         };
         let (resolve_tx, resolve_rx) = std::sync::mpsc::channel();
         let (cover_tx, cover_rx) = std::sync::mpsc::channel();
@@ -170,7 +171,7 @@ fn main() {
         let hotkey_rx = hotkey_thread();
         open_window(opts, cx, |window, cx| {
             cx.new(|cx| {
-                AppView::new(
+                let mut view = AppView::new(
                     window,
                     cx,
                     audio,
@@ -188,7 +189,9 @@ fn main() {
                         lyrics: (lyrics_tx, lyrics_rx),
                         downloads: (download_tx, download_rx),
                     },
-                )
+                );
+                view.arm_wake(cx);
+                view
             })
         })
         .detach_and_log_err(cx);

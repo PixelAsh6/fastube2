@@ -761,7 +761,10 @@ impl AppView {
         let first_id = rows.first().map(|r| r.id.clone());
         let shuffle_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
 
+        // List-driven page: fill the scroll viewport (uniform_list needs a definite
+        // height; a content-sized root collapses the virtual list to zero rows).
         div()
+            .h_full()
             .p(px(24.))
             .flex()
             .flex_col()

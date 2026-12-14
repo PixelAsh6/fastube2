@@ -1275,7 +1275,7 @@ impl AppView {
                         let is_default = *is_default;
                         let on = cx.listener(move |this, _, _, cx| {
                             let Some(eng) = this.audio.as_ref() else {
-                                this.toast("No audio engine (launch with --file)");
+                                this.toast("No audio engine available");
                                 cx.notify();
                                 return;
                             };

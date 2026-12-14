@@ -52,6 +52,10 @@ const FILES: &[(&str, &[u8])] = files! {
     "icons/fastube-glyph.svg" => "icons/fastube-glyph.svg",
     "fonts/Figtree-600.ttf" => "fonts/Figtree-600.ttf",
     "fonts/Figtree-700.ttf" => "fonts/Figtree-700.ttf",
+    "fonts/Inter-Regular.ttf" => "fonts/Inter-Regular.ttf",
+    "fonts/Inter-Medium.ttf" => "fonts/Inter-Medium.ttf",
+    "fonts/Inter-SemiBold.ttf" => "fonts/Inter-SemiBold.ttf",
+    "fonts/Inter-Bold.ttf" => "fonts/Inter-Bold.ttf",
 };
 
 impl AssetSource for Assets {
@@ -77,3 +81,9 @@ pub fn icon(name: &str) -> SharedString {
 
 pub const FONT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Figtree-600.ttf");
 pub const FONT_BOLD: &[u8] = include_bytes!("../assets/fonts/Figtree-700.ttf");
+
+// Inter: the body font (OFL, bundled per the ytm-rs parity decision).
+pub const INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.ttf");
+pub const INTER_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Inter-Medium.ttf");
+pub const INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
+pub const INTER_BOLD: &[u8] = include_bytes!("../assets/fonts/Inter-Bold.ttf");

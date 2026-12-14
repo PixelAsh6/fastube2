@@ -552,7 +552,7 @@ impl AppView {
             (result, dur)
         });
         let Some((opened, dur)) = opened else {
-            self.toast("No audio engine (launch with --file)");
+            self.toast("No audio engine available");
             return;
         };
         match opened {
@@ -722,9 +722,9 @@ impl AppView {
             .ok();
     }
 
-    fn drain_explore_events(&mut self) {
+    fn drain_explore_events(&mut self) -> usize {
         let Some(rx) = self.explore_rx.take() else {
-            return;
+            return 0;
         };
         let mut events = Vec::new();
         let mut finished = false;
@@ -738,6 +738,8 @@ impl AppView {
                 }
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 Ok(sections) => {
@@ -759,16 +761,20 @@ impl AppView {
         if !finished {
             self.explore_rx = Some(rx);
         }
+
+        count
     }
 
     /// Drains the home feed into render state.
-    fn drain_feed_events(&mut self) {
+    fn drain_feed_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.feed_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 Ok(sections) => {
@@ -786,6 +792,8 @@ impl AppView {
                 }
             }
         }
+
+        count
     }
 
     /// Navigates to a playlist page and fetches it (header + first shelf) in the
@@ -833,13 +841,15 @@ impl AppView {
     }
 
     /// Drains fetched playlist pages into render state.
-    fn drain_playlist_events(&mut self) {
+    fn drain_playlist_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.playlist_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 Ok(page) => {
@@ -852,6 +862,8 @@ impl AppView {
                 }
             }
         }
+
+        count
     }
 
     /// Signed-in library landing (playlists / albums / artists carousels).
@@ -899,13 +911,15 @@ impl AppView {
     }
 
     /// Drains the signed-in library feed into render state.
-    fn drain_library_events(&mut self) {
+    fn drain_library_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.library_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 Ok(sections) => {
@@ -924,10 +938,12 @@ impl AppView {
                 }
             }
         }
+
+        count
     }
 
     /// Cover bytes from any worker thread land in the art cache, keyed by URL.
-    fn drain_cover_events(&mut self) {
+    fn drain_cover_events(&mut self) -> usize {
         let mut covers = Vec::new();
         if let Some(rx) = self.cover_rx.as_ref() {
             while let Ok(c) = rx.try_recv() {
@@ -943,6 +959,8 @@ impl AppView {
             .audio_playlist
             .get(self.audio_idx)
             .map(|p| p.to_string_lossy().into_owned());
+
+        let count = covers.len();
         for (url, bytes) in covers {
             self.art.store_url_bytes(&url, &bytes);
             if (Some(&url) == current.as_ref() || Some(url.clone()) == local)
@@ -951,6 +969,8 @@ impl AppView {
                 self.apply_art_accent(a, b);
             }
         }
+
+        count
     }
 
     /// Spawns the WebView2 sign-in child; its stdout cookie line lands in the vault
@@ -1105,9 +1125,9 @@ impl AppView {
     }
 
     /// Drains phone control frames + pushes snapshots at a 2 s cadence.
-    fn drain_remote(&mut self) {
+    fn drain_remote(&mut self) -> usize {
         if self.remote.is_none() {
-            return;
+            return 0;
         }
         // Drain phase holds the borrow only inside this block; actions below mutate self.
         let commands: Vec<fastube_proto::Frame> = {
@@ -1119,6 +1139,8 @@ impl AppView {
             }
             drained
         };
+
+        let count = commands.len();
         for frame in commands {
             match frame {
                 fastube_proto::Frame::Play => self.audio_toggle(),
@@ -1200,6 +1222,8 @@ impl AppView {
             }
             self.remote_snapshot_last = Some(Instant::now());
         }
+
+        count
     }
 
     /// Join another host's party by invite id; in-sync playback mirrors the host.
@@ -1232,9 +1256,9 @@ impl AppView {
     }
 
     /// Tray events: Show restores the window, Quit exits for real.
-    fn drain_tray(&mut self) {
+    fn drain_tray(&mut self) -> usize {
         let Some(rx) = self.tray_rx.as_ref() else {
-            return;
+            return 0;
         };
         let events: Vec<crate::tray::TrayEvent> = {
             let mut v = Vec::new();
@@ -1243,6 +1267,8 @@ impl AppView {
             }
             v
         };
+
+        let count = events.len();
         for ev in events {
             match ev {
                 crate::tray::TrayEvent::Show => crate::tray::show_window(self.hwnd),
@@ -1255,6 +1281,8 @@ impl AppView {
                 }
             }
         }
+
+        count
     }
 
     /// Track changed: push Discord presence, Last.fm now-playing, reset the scrobble
@@ -1337,9 +1365,9 @@ impl AppView {
     }
 
     /// Guest drain: mirror host snapshots into local playback (in-sync mode).
-    fn drain_guest(&mut self) {
+    fn drain_guest(&mut self) -> usize {
         let Some(handle) = self.guest.as_ref() else {
-            return;
+            return 0;
         };
         let incoming: Vec<fastube_proto::Frame> = {
             let mut drained = Vec::new();
@@ -1348,6 +1376,8 @@ impl AppView {
             }
             drained
         };
+
+        let count = incoming.len();
         for frame in incoming {
             match frame {
                 fastube_proto::Frame::Snapshot {
@@ -1402,6 +1432,8 @@ impl AppView {
                 _ => {}
             }
         }
+
+        count
     }
 
     pub fn cancel_transfer(&mut self) {
@@ -1414,11 +1446,13 @@ impl AppView {
     }
 
     /// Drains transfer progress + the worker's cancel handle into render state.
-    fn drain_transfer_events(&mut self) {
+    fn drain_transfer_events(&mut self) -> usize {
         let mut events = Vec::new();
         while let Ok(ev) = self.transfer_rx.try_recv() {
             events.push(ev);
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 fastube_core::spotify::TransferEvent::Progress(i, total, m, d, n, current) => {
@@ -1472,6 +1506,8 @@ impl AppView {
         {
             self.transfer_cancel = Some(handle);
         }
+
+        count
     }
 
     /// Removes the stored session everywhere.
@@ -1520,13 +1556,15 @@ impl AppView {
     }
 
     /// Drains fetched lyrics into render state.
-    fn drain_lyrics_events(&mut self) {
+    fn drain_lyrics_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.lyrics_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 Ok(l) => {
@@ -1539,6 +1577,8 @@ impl AppView {
                 }
             }
         }
+
+        count
     }
 
     /// Queue reorder keeping the playing slot pointed at the same track.
@@ -1572,13 +1612,15 @@ impl AppView {
     }
 
     /// Drains manager outcomes; refreshes the cached index (Library > Downloads).
-    fn drain_download_events(&mut self) {
+    fn drain_download_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.download_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 DownloadEvent::Done(id) => {
@@ -1590,6 +1632,8 @@ impl AppView {
                 }
             }
         }
+
+        count
     }
 
     pub fn queue_move(&mut self, from: usize, to: usize) {
@@ -1609,13 +1653,15 @@ impl AppView {
     }
 
     /// Drains the sign-in child outcome.
-    fn drain_signin_events(&mut self) {
+    fn drain_signin_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.signin_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 Ok(true) => {
@@ -1631,16 +1677,20 @@ impl AppView {
                 Err(e) => self.toast(format!("Sign in failed: {e}")),
             }
         }
+
+        count
     }
 
     /// Drains search results into the state the Search route renders.
-    fn drain_search_events(&mut self) {
+    fn drain_search_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.search_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 Ok(hits) => {
@@ -1651,12 +1701,14 @@ impl AppView {
                 Err(e) => self.toast(format!("Search failed: {e}")),
             }
         }
+
+        count
     }
 
     /// Palette URL hook: resolve in the background, play when the local file is ready.
     pub fn play_url(&mut self, id: String) {
         let Some(resolver) = self.resolver.clone() else {
-            self.toast("Resolver unavailable (launch with --file to enable audio)");
+            self.toast("Stream resolver unavailable");
             return;
         };
         let (Some(resolve_tx), Some(cover_tx)) = (self.resolve_tx.clone(), self.cover_tx.clone())
@@ -1683,13 +1735,15 @@ impl AppView {
     }
 
     /// Streams resolved results + fetched covers into the UI state (render-time drain).
-    fn drain_resolve_events(&mut self) {
+    fn drain_resolve_events(&mut self) -> usize {
         let mut resolved = Vec::new();
         if let Some(rx) = self.resolve_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 resolved.push(ev);
             }
         }
+
+        let count = resolved.len();
         for ev in resolved {
             match ev {
                 Ok(info) => {
@@ -1720,13 +1774,15 @@ impl AppView {
                 Err(e) => self.toast(format!("Resolve failed: {e}")),
             }
         }
+
+        count
     }
 
     /// Manual next: shuffle picks a random track, otherwise wraps.
     pub fn audio_next(&mut self) {
         let len = self.audio_playlist.len();
         if len == 0 {
-            self.toast("Next (launch with --file)");
+            self.toast("Nothing queued yet");
             return;
         }
         let next = if self.shuffle && len > 1 {
@@ -1749,7 +1805,7 @@ impl AppView {
     pub fn audio_prev(&mut self) {
         let len = self.audio_playlist.len();
         if len == 0 {
-            self.toast("Previous (launch with --file)");
+            self.toast("Nothing queued yet");
             return;
         }
         if let Some(eng) = self.audio.as_ref()
@@ -1781,13 +1837,15 @@ impl AppView {
     }
 
     /// Drains engine events (call each render while audio is active).
-    fn drain_audio_events(&mut self) {
+    fn drain_audio_events(&mut self) -> usize {
         let mut events = Vec::new();
         if let Some(rx) = self.audio_rx.as_ref() {
             while let Ok(ev) = rx.try_recv() {
                 events.push(ev);
             }
         }
+
+        let count = events.len();
         for ev in events {
             match ev {
                 AudioEvent::TrackEnded => {
@@ -1802,6 +1860,8 @@ impl AppView {
                 AudioEvent::DecodeFailed(e) => self.toast(format!("Decode error: {e}")),
             }
         }
+
+        count
     }
 
     /// Shift+Down: flip between the two pinned outputs.
@@ -1812,7 +1872,7 @@ impl AppView {
             return;
         };
         let Some(eng) = self.audio.as_ref() else {
-            self.toast("No audio engine (launch with --file)");
+            self.toast("No audio engine available");
             return;
         };
         let next = 1 - self.active_pin;
@@ -1827,7 +1887,7 @@ impl AppView {
     }
 
     /// OS shell transport buttons (volume flyout / media overlays).
-    fn drain_smtc_buttons(&mut self) {
+    fn drain_smtc_buttons(&mut self) -> usize {
         let mut btns = Vec::new();
         if let Some(rx) = self.smtc_btns.as_ref() {
             while let Ok(b) = rx.try_recv() {
@@ -1835,6 +1895,8 @@ impl AppView {
             }
         }
         let mut advance = false;
+
+        let count = btns.len();
         for b in btns {
             match b {
                 SmtcButton::Play => {
@@ -1858,6 +1920,8 @@ impl AppView {
         if advance {
             self.audio_advance();
         }
+
+        count
     }
 
     /// Metadata on track change, status on change, timeline at most every 5 s.
@@ -1981,14 +2045,7 @@ impl AppView {
     pub fn set_mode(&mut self, mode: ThemeMode, cx: &mut App) {
         self.mode = mode;
         // gpui-component paints inputs/pickers from its own global theme - keep both in sync.
-        gpui_kit::component::Theme::change(
-            match mode {
-                ThemeMode::Dark => gpui_kit::component::ThemeMode::Dark,
-                ThemeMode::Light => gpui_kit::component::ThemeMode::Light,
-            },
-            None,
-            cx,
-        );
+        crate::theme::sync_kit(mode, cx);
         self.toast(match mode {
             ThemeMode::Dark => "Dark theme",
             ThemeMode::Light => "Light theme",
@@ -2016,6 +2073,56 @@ impl AppView {
         self.toasts
             .iter()
             .any(|t| t.at.elapsed().as_secs_f64() < 2.4)
+    }
+
+    /// Drains every worker channel; returns how many events were processed. Used by
+    /// both the render path and the wake loop.
+    pub fn drain_all(&mut self) -> usize {
+        let mut n = self.drain_search_events();
+        n += self.drain_feed_events();
+        n += self.drain_explore_events();
+        n += self.drain_playlist_events();
+        n += self.drain_cover_events();
+        n += self.drain_signin_events();
+        n += self.drain_library_events();
+        n += self.drain_lyrics_events();
+        n += self.drain_download_events();
+        n += self.drain_transfer_events();
+        n += self.drain_remote();
+        n += self.drain_guest();
+        n += self.drain_tray();
+        if self.audio_active() {
+            n += self.drain_audio_events();
+            n += self.drain_resolve_events();
+            n += self.drain_smtc_buttons();
+            self.push_smtc_state();
+        }
+        n
+    }
+
+    /// Background results must render without any input: a 200ms foreground tick drains
+    /// the worker channels and requests a frame only when something arrived. Idle keeps
+    /// zero frames.
+    pub fn arm_wake(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(200))
+                    .await;
+                let alive = this
+                    .update(cx, |this, cx| {
+                        let n = this.drain_all();
+                        if n > 0 {
+                            cx.notify();
+                        }
+                    })
+                    .is_ok();
+                if !alive {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     pub fn run_cmd(&mut self, cmd: Cmd) {
@@ -2198,6 +2305,7 @@ impl Render for AppView {
             .relative()
             .flex()
             .flex_col()
+            .font_family("Inter")
             .track_focus(&self.focus)
             .bg(t.bg())
             .text_color(t.fg())
@@ -2266,7 +2374,7 @@ impl Render for AppView {
                     ),
             )
             .child(self.player_bar(window, cx))
-            .when(self.devices_open, |s| {
+            .when(self.devices_open && !self.settings_open, |s| {
                 s.child(self.devices_popup(window, cx))
             })
             .when(self.settings_open, |s| {

@@ -74,6 +74,21 @@ impl Accent {
     }
 }
 
+/// Keeps gpui-kit's own global theme (its Inputs paint from it) on the right mode AND
+/// the Inter body font: its default ".SystemUIFont" does not exist on Windows, so inputs
+/// and pickers otherwise fall back to a serif face.
+pub fn sync_kit(mode: ThemeMode, cx: &mut gpui::App) {
+    gpui_kit::component::Theme::change(
+        match mode {
+            ThemeMode::Dark => gpui_kit::component::ThemeMode::Dark,
+            ThemeMode::Light => gpui_kit::component::ThemeMode::Light,
+        },
+        None,
+        cx,
+    );
+    gpui_kit::component::Theme::global_mut(cx).font_family = "Inter".into();
+}
+
 /// The active tokens for one frame. Built from mode + accent each render.
 #[derive(Clone, Copy)]
 pub struct Theme {
