@@ -19,6 +19,8 @@ sha2 = "0.10"
 sha1 = "0.10"
 # Session cookies wipe on drop (Rule 26).
 zeroize = "1"
+# Last.fm api_sig signing uses MD5 per their spec.
+md-5 = "0.10"
 # Credential Manager vault (CredWriteW / CredReadW / CredDeleteW).
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",

@@ -125,10 +125,21 @@ pub struct AppView {
     pub spotify_signed_in: bool,
     pub signin_is_spotify: bool,
     pub spotify_link: Entity<InputState>,
+    // M10 integration config inputs (Settings > Connections).
+    pub discord_id_input: Entity<InputState>,
+    pub lastfm_key_input: Entity<InputState>,
+    pub lastfm_secret_input: Entity<InputState>,
     // M8 LAN remote: server handle + last snapshot push cadence.
     pub remote: Option<fastube_remote::RemoteHandle>,
     pub remote_snapshot_last: Option<Instant>,
     pub party_room_code: Option<String>,
+    // M10 integrations: Discord presence worker + Last.fm scrobbling bookkeeping.
+    pub rpc_tx: Option<Sender<fastube_core::rich_presence::PresenceEvent>>,
+    pub scrobble_creds: Option<fastube_core::lastfm::Credentials>,
+    /// Unix seconds when the current track started (scrobble timestamp).
+    pub scrobble_started_at: Option<u64>,
+    /// (artist, track, album, duration) of the current track for the scrobble.
+    pub scrobble_meta: Option<(String, String, String, f64)>,
     // M9 guest mode: joined another host; in-sync local playback mirrors the host.
     pub guest: Option<fastube_remote::iroh_tx::GuestHandle>,
     pub guest_last_video: Option<String>,
@@ -312,10 +323,20 @@ impl AppView {
             remote: None,
             remote_snapshot_last: None,
             party_room_code: None,
+            rpc_tx,
+            scrobble_creds,
+            scrobble_started_at: None,
+            scrobble_meta: None,
             guest: None,
             guest_last_video: None,
             invite_input: cx
                 .new(|cx| InputState::new(window, cx).placeholder("Paste a party invite id")),
+            discord_id_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Discord application client id")),
+            lastfm_key_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Last.fm API key")),
+            lastfm_secret_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Last.fm API shared secret")),
             fullscreen: false,
             fs_queue: false,
             playlist_loading: false,
@@ -495,6 +516,7 @@ impl AppView {
                     &artist,
                     (dur > 0.0).then_some(dur),
                 );
+                self.track_changed(&title, &artist, "", dur);
                 self.toast(format!("Playing {stem}"));
             }
             Err(e) => self.toast(format!("Open failed: {e}")),
@@ -1033,6 +1055,85 @@ impl AppView {
         }
     }
 
+    /// Track changed: push Discord presence, Last.fm now-playing, reset the scrobble
+    /// clock. All fire-and-forget; integrations stay silent when unconfigured.
+    pub fn track_changed(&mut self, title: &str, artist: &str, cover_url: &str, duration: f64) {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        self.scrobble_started_at = Some(started);
+        self.scrobble_meta = Some((
+            artist.to_string(),
+            title.to_string(),
+            String::new(),
+            duration,
+        ));
+        if let Some(rpc_tx) = self.rpc_tx.as_ref() {
+            let _ = rpc_tx.send(fastube_core::rich_presence::PresenceEvent::Update(
+                fastube_core::rich_presence::PresenceUpdate {
+                    details: title.to_string(),
+                    state: artist.to_string(),
+                    cover_url: cover_url.to_string(),
+                    position_secs: 0.0,
+                    duration_secs: duration,
+                    playing: true,
+                },
+            ));
+        }
+        // Now-playing update (best effort on its own thread).
+        if let Some(creds) = self.scrobble_creds.clone()
+            && let Ok(Some(session)) =
+                fastube_core::secrets::load_target(fastube_core::lastfm::CRED_TARGET)
+        {
+            let artist = artist.to_string();
+            let title = title.to_string();
+            std::thread::Builder::new()
+                .name("fastube-nowplaying".into())
+                .spawn(move || {
+                    let _ = fastube_core::lastfm::update_now_playing(
+                        &creds,
+                        &session,
+                        &artist,
+                        &title,
+                        "",
+                        duration.round() as u64,
+                    );
+                })
+                .ok();
+        }
+    }
+
+    /// Track finished: scrobble it (last.fm wants the START timestamp).
+    pub fn scrobble_finished(&mut self) {
+        let (Some(creds), Some(started), Some((artist, track, album, dur))) = (
+            self.scrobble_creds.clone(),
+            self.scrobble_started_at.take(),
+            self.scrobble_meta.take(),
+        ) else {
+            return;
+        };
+        let Ok(Some(session)) =
+            fastube_core::secrets::load_target(fastube_core::lastfm::CRED_TARGET)
+        else {
+            return;
+        };
+        std::thread::Builder::new()
+            .name("fastube-scrobble".into())
+            .spawn(move || {
+                let _ = fastube_core::lastfm::scrobble(
+                    &creds,
+                    &session,
+                    &artist,
+                    &track,
+                    &album,
+                    started,
+                    dur.round() as u64,
+                );
+            })
+            .ok();
+    }
+
     /// Guest drain: mirror host snapshots into local playback (in-sync mode).
     fn drain_guest(&mut self) {
         let Some(handle) = self.guest.as_ref() else {
@@ -1375,12 +1476,17 @@ impl AppView {
                         (info.title.clone(), info.artist.clone(), info.duration_secs);
                     self.current_stream = Some(info);
                     self.cycle_accent_for_track();
-                    let key = self
-                        .current_stream
-                        .as_ref()
-                        .map(|s| s.video_id.clone())
-                        .unwrap_or_default();
+                    let (cover_url, key) = {
+                        let stream = self.current_stream.as_ref();
+                        (
+                            stream
+                                .and_then(|s| s.covers.first().cloned())
+                                .unwrap_or_default(),
+                            stream.map(|s| s.video_id.clone()).unwrap_or_default(),
+                        )
+                    };
                     self.fetch_lyrics_for(key, &title, &artist, Some(duration));
+                    self.track_changed(&title, &artist, &cover_url, duration);
                     self.toast(msg);
                 }
                 Err(e) => self.toast(format!("Resolve failed: {e}")),
@@ -1442,7 +1548,10 @@ impl AppView {
         }
         for ev in events {
             match ev {
-                AudioEvent::TrackEnded => self.audio_advance(),
+                AudioEvent::TrackEnded => {
+                    self.scrobble_finished();
+                    self.audio_advance();
+                }
                 AudioEvent::AudibleEnd => {
                     if let Some(eng) = self.audio.as_ref() {
                         eng.audible_end();

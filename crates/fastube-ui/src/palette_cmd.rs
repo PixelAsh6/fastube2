@@ -921,6 +921,190 @@ impl AppView {
                         )
                     }),
             )
+            // Discord Rich Presence row
+            .child(
+                div()
+                    .rounded(px(12.))
+                    .bg(t.raised())
+                    .border_1()
+                    .border_color(t.line())
+                    .p(px(14.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .child("Discord Rich Presence"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.fg3())
+                            .child("Needs a Discord application client id (create one at discord.com/developers). Presence shows title, artist and timestamps while playing."),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(32.))
+                                    .rounded(px(16.))
+                                    .bg(t.surface())
+                                    .border_1()
+                                    .border_color(t.line())
+                                    .flex()
+                                    .items_center()
+                                    .px(px(12.))
+                                    .child(
+                                        gpui_kit::component::input::Input::new(&self.discord_id_input)
+                                            .h_full()
+                                            .flex_1(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("discord-save")
+                                    .cursor_pointer()
+                                    .px(px(14.))
+                                    .py(px(7.))
+                                    .rounded(px(16.))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .bg(t.accent_a())
+                                    .text_color(rgb(0x101014))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let id = this.discord_id_input.read(cx).value().trim().to_string();
+                                        let mut settings = fastube_core::Settings::load();
+                                        settings.discord_client_id = id.clone();
+                                        settings.discord_enabled = !id.is_empty();
+                                        let _ = settings.save();
+                                        // Recreate the worker (old one exits when its sender drops).
+                                        this.rpc_tx = if settings.discord_enabled {
+                                            fastube_core::rich_presence::start_worker(id).ok()
+                                        } else {
+                                            None
+                                        };
+                                        this.toast(if settings.discord_enabled {
+                                            "Discord presence on"
+                                        } else {
+                                            "Discord presence off"
+                                        });
+                                        cx.notify();
+                                    }))
+                                    .child("Save"),
+                            ),
+                    ),
+            )
+            // Last.fm row
+            .child(
+                div()
+                    .rounded(px(12.))
+                    .bg(t.raised())
+                    .border_1()
+                    .border_color(t.line())
+                    .p(px(14.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(13.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .child("Last.fm scrobbling"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.fg3())
+                            .child("API key + shared secret from your last.fm/api account. Scrobbles go out when a track ends; now-playing updates on track change."),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(32.))
+                                    .rounded(px(16.))
+                                    .bg(t.surface())
+                                    .border_1()
+                                    .border_color(t.line())
+                                    .flex()
+                                    .items_center()
+                                    .px(px(12.))
+                                    .child(
+                                        gpui_kit::component::input::Input::new(&self.lastfm_key_input)
+                                            .h_full()
+                                            .flex_1(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(32.))
+                                    .rounded(px(16.))
+                                    .bg(t.surface())
+                                    .border_1()
+                                    .border_color(t.line())
+                                    .flex()
+                                    .items_center()
+                                    .px(px(12.))
+                                    .child(
+                                        gpui_kit::component::input::Input::new(&self.lastfm_secret_input)
+                                            .h_full()
+                                            .flex_1(),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("lastfm-save")
+                                    .cursor_pointer()
+                                    .px(px(14.))
+                                    .py(px(7.))
+                                    .rounded(px(16.))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .bg(t.accent_a())
+                                    .text_color(rgb(0x101014))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let key = this.lastfm_key_input.read(cx).value().trim().to_string();
+                                        let secret = this.lastfm_secret_input.read(cx).value().trim().to_string();
+                                        let mut settings = fastube_core::Settings::load();
+                                        settings.lastfm_api_key = key.clone();
+                                        settings.lastfm_api_secret = secret.clone();
+                                        settings.lastfm_enabled = !key.is_empty() && !secret.is_empty();
+                                        let _ = settings.save();
+                                        this.scrobble_creds = if settings.lastfm_enabled {
+                                            Some(fastube_core::lastfm::Credentials {
+                                                api_key: key,
+                                                api_secret: secret,
+                                            })
+                                        } else {
+                                            None
+                                        };
+                                        this.toast(if settings.lastfm_enabled {
+                                            "Last.fm scrobbling on"
+                                        } else {
+                                            "Last.fm scrobbling off"
+                                        });
+                                        cx.notify();
+                                    }))
+                                    .child("Save"),
+                            ),
+                    ),
+            )
     }
 
     fn appearance_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

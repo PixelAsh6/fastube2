@@ -19,6 +19,13 @@ pub struct Settings {
     pub quick_pin_b: Option<String>,
     pub window_w: f32,
     pub window_h: f32,
+    // Integrations (M10). Discord client id is not a secret; Last.fm keys are app-level
+    // keys (the session key goes to the vault, not here).
+    pub discord_client_id: String,
+    pub discord_enabled: bool,
+    pub lastfm_api_key: String,
+    pub lastfm_api_secret: String,
+    pub lastfm_enabled: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +42,11 @@ impl Default for Settings {
             quick_pin_b: None,
             window_w: 1180.0,
             window_h: 780.0,
+            discord_client_id: String::new(),
+            discord_enabled: false,
+            lastfm_api_key: String::new(),
+            lastfm_api_secret: String::new(),
+            lastfm_enabled: false,
         }
     }
 }
