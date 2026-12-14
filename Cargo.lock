@@ -2325,6 +2325,7 @@ dependencies = [
 name = "fastube-ui"
 version = "0.1.0"
 dependencies = [
+ "fast_qr",
  "fastube-audio",
  "fastube-core",
  "fastube-proto",

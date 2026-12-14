@@ -150,6 +150,7 @@ pub struct AppView {
     // Volume percent typed directly into the player bar.
     pub volume_input: Entity<InputState>,
     pub volume_sub: Option<gpui::Subscription>,
+    pub search_sub: Option<gpui::Subscription>,
     pub tray_rx: Option<Receiver<crate::tray::TrayEvent>>,
     pub tray_shutdown: Option<Sender<()>>,
     pub close_to_tray: bool,
@@ -190,7 +191,6 @@ pub struct AppView {
     // overlays
     pub devices_open: bool,
     pub party_open: bool,
-    pub party_sync: bool,
     pub settings_open: bool,
     pub settings_tab: usize,
     pub palette_open: bool,
@@ -384,6 +384,7 @@ impl AppView {
             art_accent: None,
             volume_input,
             volume_sub: None,
+            search_sub: None,
             remote: None,
             remote_snapshot_last: None,
             party_room_code: None,
@@ -427,7 +428,6 @@ impl AppView {
             transition: fastube_audio::Transition::default(),
             devices_open: false,
             party_open: false,
-            party_sync: false,
             settings_open: false,
             settings_tab: 0,
             palette_open: false,
@@ -2030,6 +2030,21 @@ impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
 
+        // Top-bar search: Enter runs a YouTube Music search (same as the palette).
+        if self.search_sub.is_none() {
+            self.search_sub = Some(cx.subscribe(&self.search, |this, _, event, cx| {
+                if matches!(
+                    event,
+                    gpui_kit::component::input::InputEvent::PressEnter { .. }
+                ) {
+                    let query = this.search.read(cx).value().trim().to_string();
+                    if !query.is_empty() {
+                        this.search_youtube(query);
+                    }
+                    cx.notify();
+                }
+            }));
+        }
         // Volume typed straight into the player bar (Enter applies).
         if self.volume_sub.is_none() {
             self.volume_sub = Some(cx.subscribe(&self.volume_input, |this, _, event, cx| {

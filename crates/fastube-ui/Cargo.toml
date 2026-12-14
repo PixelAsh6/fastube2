@@ -35,6 +35,8 @@ global-hotkey = "0.10"
 serde_json = "1"
 # Tray icon + menu (tauri-org, MIT/Apache); own thread with its own message pump.
 tray-icon = "0.28"
+# QR for the party invite (same crate fastube-remote uses).
+fast_qr = "0.14"
 gpui-pre = { version = "=0.3.16" }
 gpui-pre-platform = { version = "=0.3.16" }
 gpui-pre-macros = { version = "=0.3.16" }

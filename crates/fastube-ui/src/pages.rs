@@ -34,7 +34,7 @@ impl AppView {
     /// Live YouTube Music results from the palette search action.
     fn search_results_page(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
-        let rows = self.search_results.take().unwrap_or_default();
+        let rows = self.search_results.clone().unwrap_or_default();
         div()
             .p(px(24.))
             .flex()
@@ -126,10 +126,10 @@ impl AppView {
             .child(label)
     }
 
-    fn mood_chip(&self, label: &'static str, on: OnClick) -> impl IntoElement {
+    fn mood_chip(&self, index: usize, label: &'static str, on: OnClick) -> impl IntoElement {
         let t = self.theme();
         div()
-            .id(ElementId::NamedInteger("chip".into(), label.len() as u64))
+            .id(ElementId::NamedInteger("chip".into(), index as u64))
             .cursor_pointer()
             .px(px(14.))
             .py(px(6.))
@@ -154,12 +154,14 @@ impl AppView {
                 div().flex().flex_wrap().gap(px(8.)).children(
                     MOODS
                         .iter()
-                        .map(|m| {
+                        .enumerate()
+                        .map(|(i, m)| {
+                            let mood = m.to_string();
                             let on = cx.listener(move |this, _, _, cx| {
-                                this.toast(format!("{} mood: comes with recommendations (M3)", m));
+                                this.search_youtube(mood.clone());
                                 cx.notify();
                             });
-                            self.mood_chip(m, Box::new(on))
+                            self.mood_chip(i, m, Box::new(on))
                         })
                         .collect::<Vec<_>>(),
                 ),
@@ -372,30 +374,25 @@ impl AppView {
     }
 
     pub fn explore(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = self.theme();
         div()
             .p(px(24.))
             .flex()
             .flex_col()
             .gap(px(12.))
             .child(self.section_title("New releases"))
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(t.fg3())
-                    .child("Charts, new releases and moods land in M4 with the catalog."),
-            )
-            .child(self.section_title("Charts"))
+            .child(self.section_title("Moods"))
             .child(
                 div().flex().flex_wrap().gap(px(6.)).children(
                     MOODS
                         .iter()
-                        .map(|m| {
+                        .enumerate()
+                        .map(|(i, m)| {
+                            let mood = m.to_string();
                             let on = cx.listener(move |this, _, _, cx| {
-                                this.toast(format!("{} mood: comes with recommendations (M3)", m));
+                                this.search_youtube(mood.clone());
                                 cx.notify();
                             });
-                            self.mood_chip(m, Box::new(on))
+                            self.mood_chip(i, m, Box::new(on))
                         })
                         .collect::<Vec<_>>(),
                 ),
@@ -405,14 +402,7 @@ impl AppView {
     pub fn library(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
         let signed_in = self.signed_in;
-        let tabs = [
-            "Playlists",
-            "Downloads",
-            "Liked songs",
-            "Albums",
-            "Artists",
-            "History",
-        ];
+        let tabs = ["Playlists", "Downloads", "Liked songs"];
         div()
             .p(px(24.))
             .flex()
@@ -436,15 +426,12 @@ impl AppView {
                                 "Downloads" => {
                                     this.library_tab = 1;
                                 }
-                                "Liked songs" => {
+                                _ => {
                                     if this.signed_in {
                                         this.open_playlist("FEmusic_liked_videos".to_string());
                                     } else {
                                         this.toast("Sign in to see your liked songs");
                                     }
-                                }
-                                other => {
-                                    this.toast(format!("{other}: later this milestone"));
                                 }
                             });
                             div()

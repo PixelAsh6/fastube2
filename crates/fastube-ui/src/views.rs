@@ -743,7 +743,7 @@ impl AppView {
                                         "list-plus",
                                         false,
                                         cx.listener(|this, _, _, cx| {
-                                            this.toast("Add to playlist (M4)");
+                                            this.toast("Add to playlist is not wired yet");
                                             cx.notify();
                                         }),
                                     ))
@@ -752,7 +752,7 @@ impl AppView {
                                         "more",
                                         false,
                                         cx.listener(|this, _, _, cx| {
-                                            this.toast("Song menu (M5)");
+                                            this.toast("Song menu is not wired yet");
                                             cx.notify();
                                         }),
                                     )),
@@ -1054,6 +1054,29 @@ impl AppView {
             .bg(rgb(0x0A080C))
             .text_color(t.fg())
             .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &crate::state::CloseOverlay, _, cx| {
+                if this.fs_queue {
+                    this.fs_queue = false;
+                } else {
+                    this.fullscreen = false;
+                }
+                cx.notify();
+            }))
+            .on_action(
+                cx.listener(|this, _: &crate::state::ToggleFullscreen, _, cx| {
+                    this.fullscreen = false;
+                    this.fs_queue = false;
+                    cx.notify();
+                }),
+            )
+            .on_action(cx.listener(|this, _: &crate::state::ToggleFsQueue, _, cx| {
+                this.fs_queue = !this.fs_queue;
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &crate::state::OpenPalette, _, cx| {
+                this.palette_open = true;
+                cx.notify();
+            }))
             // left column: art + transport
             .child(
                 div()

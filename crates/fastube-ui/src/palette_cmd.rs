@@ -1286,10 +1286,12 @@ impl AppView {
                             cx.notify();
                         });
                         let pin = cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
                             this.pin_device(&name_pin);
                             cx.notify();
                         });
                         device_row(
+                            i,
                             ElementId::NamedInteger("dev".into(), i as u64),
                             name.clone(),
                             is_default,
@@ -1398,75 +1400,52 @@ impl AppView {
                                 format!("{}#{}", handle.url, handle.token),
                             ),
                             None => (
-                                "J7K2MX".to_string(),
-                                "Start the party to get a QR + link".to_string(),
+                                "...".to_string(),
+                                "starting the local server...".to_string(),
                             ),
                         };
                         s.child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(8.))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(12.))
-                                        .when(self.remote.is_none(), |row| row.child(qr_block()))
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .flex_col()
-                                                .gap(px(4.))
-                                                .child(
-                                                    div()
-                                                        .font_family("Figtree")
-                                                        .font_weight(FontWeight::BOLD)
-                                                        .text_size(px(18.))
-                                                        .text_color(t.accent_a())
-                                                        .child(room_label),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .text_size(px(10.5))
-                                                        .text_color(t.fg3())
-                                                        .truncate()
-                                                        .child(url_label.clone()),
-                                                )
-                                                .child(
+                            div().flex().flex_col().gap(px(8.)).child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(12.))
+                                    .when_some(
+                                        self.remote
+                                            .as_ref()
+                                            .map(|h| qr_code(h.url.clone(), h.token.clone())),
+                                        |row, qr| row.child(qr),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(4.))
+                                            .child(
+                                                div()
+                                                    .font_family("Figtree")
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_size(px(18.))
+                                                    .text_color(t.accent_a())
+                                                    .child(room_label),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.5))
+                                                    .text_color(t.fg3())
+                                                    .truncate()
+                                                    .child(url_label.clone()),
+                                            )
+                                            .when(self.remote.is_some(), |row| {
+                                                row.child(
                                                     div()
                                                         .text_size(px(10.5))
                                                         .text_color(t.fg3())
                                                         .child("scan the QR on the same Wi-Fi"),
-                                                ),
-                                        ),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.))
-                                        .child(
-                                            div()
-                                                .text_size(px(11.5))
-                                                .text_color(t.fg3())
-                                                .child("Mode"),
-                                        )
-                                        .child(mode_chip(
-                                            "party",
-                                            "Party - one speaker",
-                                            !self.party_sync,
-                                            t,
-                                            cx,
-                                        ))
-                                        .child(mode_chip(
-                                            "sync",
-                                            "In sync",
-                                            self.party_sync,
-                                            t,
-                                            cx,
-                                        )),
-                                ),
+                                                )
+                                            }),
+                                    ),
+                            ),
                         )
                     }),
             )
@@ -1513,6 +1492,7 @@ type OnClick = Box<dyn Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) 
 
 #[allow(clippy::too_many_arguments)]
 fn device_row(
+    row_index: usize,
     id: ElementId,
     name: String,
     is_default: bool,
@@ -1571,7 +1551,7 @@ fn device_row(
         .child(
             // right-click pins the device for Shift+Down quick switch
             div()
-                .id(ElementId::NamedInteger("pinbtn".into(), 0))
+                .id(ElementId::NamedInteger("pinbtn".into(), row_index as u64))
                 .px(px(6.))
                 .rounded(px(6.))
                 .text_size(px(10.5))
@@ -1619,43 +1599,36 @@ fn theme_pill(
         .child(label)
 }
 
-fn mode_chip(
-    id: &'static str,
-    label: &'static str,
-    on: bool,
-    t: crate::theme::Theme,
-    cx: &mut Context<AppView>,
-) -> impl IntoElement {
-    div()
-        .id(id)
-        .cursor_pointer()
-        .px(px(12.))
-        .py(px(4.))
-        .rounded(px(14.))
-        .text_size(px(11.5))
-        .border_1()
-        .border_color(t.line())
-        .when(on, |s| s.bg(t.hover()).text_color(t.fg()))
-        .when(!on, |s| s.text_color(t.fg3()))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.party_sync = id == "sync";
-            this.toast(if this.party_sync {
-                "In sync: everyone plays the same moment"
-            } else {
-                "Party: one speaker, guests control"
-            });
-            cx.notify();
-        }))
-        .child(label)
-}
-
-fn qr_block() -> impl IntoElement {
-    div()
-        .size(px(72.))
-        .rounded(px(8.))
-        .bg(rgba(0xFFFFFFFF))
-        .p(px(6.))
-        .child(div().size_full().bg(rgb(0x111111)).opacity(0.85))
+fn qr_code(url: String, token: String) -> impl IntoElement {
+    let payload = format!("{url}#{token}");
+    let qr = match fast_qr::QRBuilder::new(payload).build() {
+        Ok(qr) => qr,
+        Err(_) => return div().size(px(72.)).child(""),
+    };
+    let size = qr.size() as usize;
+    let grid: Vec<bool> = (0..size * size)
+        .map(|i| qr.get(i / size, i % size))
+        .collect();
+    // draw cells as a grid of dark squares on white
+    let cell = 72.0 / size as f32;
+    let mut dark = div().relative().size(px(72.)).bg(rgba(0xFFFFFFFF));
+    for y in 0..size {
+        for x in 0..size {
+            if grid[y * size + x] {
+                let px_x = x as f32 * cell;
+                let px_y = y as f32 * cell;
+                dark = dark.child(
+                    div()
+                        .absolute()
+                        .left(px(px_x))
+                        .top(px(px_y))
+                        .size(px(cell.ceil()))
+                        .bg(rgb(0x111111)),
+                );
+            }
+        }
+    }
+    dark
 }
 
 fn svg_icon(name: &str, size: f32, color: gpui::Rgba) -> impl IntoElement {
