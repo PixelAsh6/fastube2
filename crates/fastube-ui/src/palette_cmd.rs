@@ -275,7 +275,14 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme();
-        let tabs = ["Account", "Playback", "Sound", "Appearance", "Connections"];
+        let tabs = [
+            "Account",
+            "Playback",
+            "Sound",
+            "Appearance",
+            "Connections",
+            "Shortcuts",
+        ];
         let tab = self.settings_tab.min(tabs.len() - 1);
         div()
             .id("set-ov")
@@ -354,6 +361,7 @@ impl AppView {
                             .flex_col()
                             .gap(px(12.))
                             .child(match tab {
+                                5 => self.shortcuts_settings(cx).into_any_element(),
                                 4 => self.connections_settings(cx).into_any_element(),
                                 3 => self.appearance_settings(cx).into_any_element(),
                                 2 => self.sound_settings(cx).into_any_element(),
@@ -718,6 +726,56 @@ impl AppView {
                             .child(if signed_in { "Sign out" } else { "Sign in with Google" }),
                     ),
             )
+    }
+
+    /// Shortcuts tab: the current key map (custom binds land with the settings
+    /// deep-dive; these are the shipped defaults).
+    fn shortcuts_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.theme();
+        let binds: &[(&str, &str)] = &[
+            ("Ctrl+K", "Command palette (paste a YouTube URL or search)"),
+            ("Escape", "Close palette / overlays / fullscreen"),
+            ("Shift+Down", "Flip between pinned outputs A/B (global)"),
+            ("F", "Toggle fullscreen"),
+            ("Q", "Toggle the fullscreen queue column"),
+            ("Media keys", "Play/pause/next/prev via Windows SMTC"),
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(t.fg3())
+                    .child("Settings > Shortcuts"),
+            )
+            .children(binds.iter().map(|(keys, desc)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(8.))
+                    .hover(move |s| s.bg(t.hover()))
+                    .child(
+                        div()
+                            .w(px(120.))
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.accent_a())
+                            .child(*keys),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.5))
+                            .text_color(t.fg2())
+                            .child(*desc),
+                    )
+            }))
     }
 
     /// Connections tab: Spotify session + playlist import (M7).
