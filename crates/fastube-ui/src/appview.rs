@@ -38,6 +38,7 @@ pub type SigninEvent = Result<bool, String>;
 pub type LibraryEvent = Result<Vec<FeedSection>, String>;
 pub type LyricsEvent = Result<Option<fastube_core::lyrics::Lyrics>, String>;
 /// One doubtful match awaiting a pick (or a skip).
+#[derive(Clone)]
 pub struct ReviewItem {
     pub track_title: String,
     pub track_artist: String,
