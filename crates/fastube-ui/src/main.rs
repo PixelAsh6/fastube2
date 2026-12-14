@@ -95,6 +95,7 @@ fn audio_playlist_from_args() -> Vec<PathBuf> {
 }
 
 fn main() {
+    fastube_core::crash::install();
     application().with_assets(Assets).run(|cx: &mut App| {
         init(cx);
         // gpui-component paints its Inputs from its own global theme; default is light.

@@ -3,6 +3,7 @@
 // session auth (SAPISIDHASH) + Credential Manager vault.
 
 pub mod auth;
+pub mod crash;
 pub mod downloads;
 pub mod ejs;
 pub mod hls;
