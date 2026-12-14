@@ -27,6 +27,10 @@ pub struct Settings {
     pub lastfm_api_secret: String,
     pub lastfm_enabled: bool,
     pub close_to_tray: bool,
+    /// Autoplay similar songs (radio) after the queue runs out.
+    pub autoplay: bool,
+    /// Whether the "Up next" panel was open at last exit.
+    pub queue_open: bool,
 }
 
 impl Default for Settings {

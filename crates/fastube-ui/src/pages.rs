@@ -58,7 +58,7 @@ impl AppView {
                         {
                             self.art.store_url_bytes(url, &bytes);
                         }
-                        let id = meta.id.clone();
+                        let meta_for_play = meta.clone();
                         div()
                             .id(gpui::ElementId::NamedInteger("srow".into(), i as u64))
                             .cursor_pointer()
@@ -70,7 +70,7 @@ impl AppView {
                             .rounded(px(8.))
                             .hover(move |s| s.bg(rgba(0xFFFFFF1A)))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.play_url(id.clone());
+                                this.play_from_meta(&meta_for_play);
                                 cx.notify();
                             }))
                             .child(
@@ -258,13 +258,19 @@ impl AppView {
             .cover_url
             .as_deref()
             .and_then(|u| self.art.get_by_key(u));
+        let full_meta = fastube_core::TrackMeta {
+            id: id.clone(),
+            title: title.clone(),
+            artist: artist.clone(),
+            ..Default::default()
+        };
         let on = cx.listener(move |this, _, _, cx| {
             if let Some(pid) = &pid {
                 this.open_playlist(pid.clone());
             } else if id.is_empty() {
                 this.toast("Not playable");
             } else {
-                this.play_url(id.clone());
+                this.play_from_meta(&full_meta);
             }
             cx.notify();
         });
@@ -809,8 +815,24 @@ impl AppView {
             _ => 0,
         };
         let loading = self.playlist_loading;
-        let first_id = rows.first().map(|r| r.id.clone());
-        let shuffle_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+        // Rows as a queue snapshot: Play / Shuffle / row clicks all queue the list.
+        let queue_metas: Vec<fastube_core::TrackMeta> = rows
+            .iter()
+            .map(|r| fastube_core::TrackMeta {
+                id: r.id.clone(),
+                title: r.title.clone(),
+                artist: r.artist.clone(),
+                duration_secs: (r.dur_secs > 0.0).then_some(r.dur_secs),
+                cover_url: r.cover.clone(),
+                ..Default::default()
+            })
+            .collect();
+        let queue_metas = std::sync::Arc::new(queue_metas);
+        let queue_source = if pl_title.is_empty() {
+            "Playlist".to_string()
+        } else {
+            pl_title.clone()
+        };
 
         // List-driven page: fill the scroll viewport (uniform_list needs a definite
         // height; a content-sized root collapses the virtual list to zero rows).
@@ -909,10 +931,11 @@ impl AppView {
                             .font_weight(FontWeight::BOLD)
                             .hover(|s| s.opacity(0.92))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                match first_id.clone() {
-                                    Some(id) => this.play_url(id),
-                                    None => this.toast("Nothing to play"),
-                                }
+                                this.play_queue_from_metas(
+                                    (*queue_metas).clone(),
+                                    0,
+                                    queue_source.clone(),
+                                );
                                 cx.notify();
                             }))
                             .child("Play"),
@@ -934,7 +957,7 @@ impl AppView {
                             .text_color(t.fg2())
                             .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                let n = shuffle_ids.len();
+                                let n = queue_metas.len();
                                 if n == 0 {
                                     this.toast("Nothing to shuffle");
                                 } else {
@@ -943,7 +966,11 @@ impl AppView {
                                         .map(|d| d.subsec_nanos() as usize)
                                         .unwrap_or(0)
                                         % n;
-                                    this.play_url(shuffle_ids[idx].clone());
+                                    this.play_queue_from_metas(
+                                        (*queue_metas).clone(),
+                                        idx,
+                                        queue_source.clone(),
+                                    );
                                 }
                                 cx.notify();
                             }))
@@ -1018,6 +1045,7 @@ impl AppView {
                 // uniform_list renders with &mut App (no entity Context), so rows take an
                 // Entity handle and update through it.
                 let view = cx.entity();
+                let queue_snapshot = queue_metas.clone();
                 div()
                     .flex_1()
                     .min_h_0()
@@ -1026,7 +1054,9 @@ impl AppView {
                             range
                                 .clone()
                                 .zip(rows[range].iter())
-                                .map(|(i, row)| pl_track_row(i, row, t, &view))
+                                .map(|(i, row)| {
+                                    pl_track_row(i, row, t, &view, &queue_snapshot, &queue_source)
+                                })
                                 .collect::<Vec<_>>()
                         })
                         .h_full(),
@@ -1062,8 +1092,9 @@ fn pl_track_row(
     row: &PlRow,
     t: crate::theme::Theme,
     view: &gpui::Entity<AppView>,
+    queue: &std::sync::Arc<Vec<fastube_core::TrackMeta>>,
+    source: &str,
 ) -> impl IntoElement + use<> {
-    let id = row.id.clone();
     let view = view.clone();
     let dl_view = view.clone();
     let dl_id = row.id.clone();
@@ -1071,6 +1102,8 @@ fn pl_track_row(
     let dl_artist = row.artist.clone();
     let dl_dur = row.dur_secs;
     let dl_cover = row.cover.clone();
+    let click_queue = queue.clone();
+    let click_source = source.to_string();
     div()
         .id(ElementId::NamedInteger("ptr".into(), i as u64))
         .cursor_pointer()
@@ -1082,8 +1115,10 @@ fn pl_track_row(
         .rounded(px(6.))
         .hover(move |s| s.bg(gpui::rgba(0xFFFFFF12)))
         .on_click(move |_, _, app| {
+            let queue = click_queue.clone();
+            let source = click_source.clone();
             view.update(app, |this, cx| {
-                this.play_url(id.clone());
+                this.play_queue_from_metas((*queue).clone(), i, source);
                 cx.notify();
             });
         })

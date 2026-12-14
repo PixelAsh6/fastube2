@@ -28,6 +28,49 @@ actions!(
 pub type ResolveEvent = Result<fastube_core::StreamInfo, String>;
 pub type CoverEvent = (String, Vec<u8>);
 pub type SearchHit = (fastube_core::TrackMeta, Option<Vec<u8>>);
+
+/// One entry of the play queue: a stream (video id) or a local file ("file:<path>").
+#[derive(Clone, Debug)]
+pub struct QueueTrack {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub duration_secs: Option<f64>,
+    pub cover_url: Option<String>,
+}
+
+impl QueueTrack {
+    pub fn from_meta(meta: &fastube_core::TrackMeta) -> Self {
+        Self {
+            id: meta.id.clone(),
+            title: meta.title.clone(),
+            artist: meta.artist.clone(),
+            album: meta.album.clone(),
+            duration_secs: meta.duration_secs,
+            cover_url: meta.cover_url.clone(),
+        }
+    }
+
+    pub fn from_file(path: &std::path::Path) -> Self {
+        Self {
+            id: format!("file:{}", path.to_string_lossy()),
+            title: track_label(path),
+            artist: String::new(),
+            album: None,
+            duration_secs: None,
+            cover_url: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum RepeatMode {
+    #[default]
+    Off,
+    All,
+    One,
+}
 pub type SearchEvent = Result<Vec<SearchHit>, String>;
 /// A shelf item as the UI holds it: covers are NOT inline; the prefetch pass loads
 /// them into the art cache keyed by URL.
@@ -197,7 +240,18 @@ pub struct AppView {
     pub volume: i32,
     pub muted: bool,
     pub shuffle: bool,
-    pub repeat: bool,
+    pub repeat_mode: RepeatMode,
+    /// Autoplay similar songs (radio) once the queue runs out.
+    pub autoplay: bool,
+    /// The real play queue (streams + local files), "Up next" panel data.
+    pub queue: Vec<QueueTrack>,
+    pub queue_idx: usize,
+    /// Where the queue came from ("Playing from X").
+    pub queue_source: String,
+    /// Radio top-up results (autoplay) awaiting drain.
+    radio_rx: Option<Receiver<Vec<QueueTrack>>>,
+    /// True while the radio top-up should continue playback when it lands.
+    radio_pending_play: bool,
     pub lyrics_lit: bool,
     pub queue_lit: bool,
     // quick-switch A/B pins (set by right-clicking a device in the popup) + which is active
@@ -339,6 +393,7 @@ impl AppView {
             (None, None)
         };
         let close_to_tray = settings.close_to_tray;
+        let autoplay = settings.autoplay;
         let (transfer_tx, transfer_rx) = std::sync::mpsc::channel();
         let (transfer_handle_tx, transfer_handle_rx) = std::sync::mpsc::channel();
         let spotify_link =
@@ -356,6 +411,13 @@ impl AppView {
             audio_rx,
             audio_playlist: playlist,
             audio_idx: 0,
+            repeat_mode: RepeatMode::Off,
+            autoplay,
+            queue: Vec::new(),
+            queue_idx: 0,
+            queue_source: String::new(),
+            radio_rx: None,
+            radio_pending_play: false,
             resolver,
             resolve_tx: Some(resolve_tx),
             resolve_rx: Some(resolve_rx),
@@ -445,9 +507,8 @@ impl AppView {
             volume: 35,
             muted: false,
             shuffle: false,
-            repeat: false,
             lyrics_lit: false,
-            queue_lit: false,
+            queue_lit: fastube_core::Settings::load().queue_open,
             device_pins: [None, None],
             active_pin: 0,
             transition: fastube_audio::Transition::default(),
@@ -617,6 +678,10 @@ impl AppView {
     /// Clicking a mix/cover tile: plays that slot from the local playlist (fixtures become
     /// real catalog entries in M4).
     pub fn play_local_slot(&mut self, slot: usize) {
+        if slot < self.queue.len() {
+            self.queue_jump(slot);
+            return;
+        }
         self.open_slot(slot, OpenStyle::Fading);
     }
 
@@ -1695,9 +1760,9 @@ impl AppView {
         count
     }
 
-    /// Manual next: shuffle picks a random track, otherwise wraps.
+    /// Manual next: shuffle picks a random track, otherwise wraps around the queue.
     pub fn audio_next(&mut self) {
-        let len = self.audio_playlist.len();
+        let len = self.queue.len();
         if len == 0 {
             self.toast("Nothing queued yet");
             return;
@@ -1708,49 +1773,115 @@ impl AppView {
                 .map(|d| d.subsec_nanos() as usize)
                 .unwrap_or(0);
             let mut candidate = nanos % len;
-            if candidate == self.audio_idx {
+            if candidate == self.queue_idx {
                 candidate = (candidate + 1) % len;
             }
             candidate
         } else {
-            (self.audio_idx + 1) % len
+            (self.queue_idx + 1) % len
         };
-        self.open_slot(next, OpenStyle::Fading);
+        self.queue_idx = next;
+        self.play_current();
     }
 
     /// Manual previous: restart if more than 3 s in, else the previous track.
     pub fn audio_prev(&mut self) {
-        let len = self.audio_playlist.len();
-        if len == 0 {
-            self.toast("Nothing queued yet");
-            return;
-        }
         if let Some(eng) = self.audio.as_ref()
             && eng.position_secs() > 3.0
         {
             eng.seek_secs(0.0);
             return;
         }
-        let prev = (self.audio_idx + len - 1) % len;
-        self.open_slot(prev, OpenStyle::Gapless);
+        let len = self.queue.len();
+        if len == 0 {
+            self.toast("Nothing queued yet");
+            return;
+        }
+        self.queue_idx = (self.queue_idx + len - 1) % len;
+        self.play_current();
     }
 
-    /// TrackEnded: advance in the --file playlist or stop. Auto-advance hard-opens (gapless
-    /// sequential play); the crossfade is for manual mid-play switches, not for fading in
-    /// from an already-drained track.
+    /// TrackEnded: repeat-one replays, else the next queue entry; repeat-all wraps,
+    /// autoplay tops up from the song radio, otherwise playback stops.
     pub fn audio_advance(&mut self) {
         let Some(eng) = self.audio.as_ref() else {
             return;
         };
-        let next = self.audio_idx + 1;
-        if next < self.audio_playlist.len() {
-            self.open_slot(next, OpenStyle::Gapless);
-        } else if self.repeat {
-            self.open_slot(0, OpenStyle::Gapless);
+        if self.repeat_mode == RepeatMode::One && !self.queue.is_empty() {
+            self.play_current();
+            return;
+        }
+        let next = self.queue_idx + 1;
+        if next < self.queue.len() {
+            self.queue_idx = next;
+            self.play_current();
+        } else if self.repeat_mode == RepeatMode::All && !self.queue.is_empty() {
+            self.queue_idx = 0;
+            self.play_current();
+        } else if self.autoplay {
+            self.start_radio_topup();
+            eng.pause();
         } else {
             eng.pause();
-            self.toast("Playlist finished");
+            self.toast("Queue finished");
         }
+    }
+
+    /// Cycles repeat off -> all -> one.
+    pub fn cycle_repeat(&mut self) {
+        self.repeat_mode = match self.repeat_mode {
+            RepeatMode::Off => RepeatMode::All,
+            RepeatMode::All => RepeatMode::One,
+            RepeatMode::One => RepeatMode::Off,
+        };
+        self.toast(match self.repeat_mode {
+            RepeatMode::Off => "Repeat off",
+            RepeatMode::All => "Repeat all",
+            RepeatMode::One => "Repeat one",
+        });
+    }
+
+    /// Jump to a queue row and play it.
+    pub fn queue_jump(&mut self, idx: usize) {
+        if idx >= self.queue.len() {
+            return;
+        }
+        self.queue_idx = idx;
+        self.play_current();
+    }
+
+    /// Removes a queue row (never the playing one without skipping).
+    pub fn queue_remove(&mut self, idx: usize) {
+        if idx >= self.queue.len() {
+            return;
+        }
+        let playing = idx == self.queue_idx;
+        self.queue.remove(idx);
+        if idx < self.queue_idx {
+            self.queue_idx -= 1;
+        } else if playing {
+            self.queue_idx = self.queue_idx.min(self.queue.len().saturating_sub(1));
+            if !self.queue.is_empty() {
+                self.play_current();
+            }
+        }
+    }
+
+    /// Clears everything after the current track.
+    pub fn queue_clear(&mut self) {
+        self.queue.truncate(self.queue_idx + 1);
+    }
+
+    pub fn set_autoplay(&mut self, on: bool) {
+        self.autoplay = on;
+        let mut settings = fastube_core::Settings::load();
+        settings.autoplay = on;
+        let _ = settings.save();
+        self.toast(if on {
+            "Autoplay similar songs on"
+        } else {
+            "Autoplay similar songs off"
+        });
     }
 
     /// Drains engine events (call each render while audio is active).
@@ -2061,6 +2192,136 @@ impl AppView {
         }
     }
 
+    // ---------- queue model (Phase 4) ----------
+
+    pub fn queue_from_metas(metas: &[fastube_core::TrackMeta]) -> Vec<QueueTrack> {
+        metas.iter().map(QueueTrack::from_meta).collect()
+    }
+
+    /// Replaces the queue and starts playing `start`.
+    pub fn play_queue(&mut self, tracks: Vec<QueueTrack>, start: usize, source: String) {
+        if tracks.is_empty() {
+            self.toast("Nothing to play");
+            return;
+        }
+        self.queue = tracks;
+        self.queue_idx = start.min(self.queue.len() - 1);
+        self.queue_source = source;
+        self.play_current();
+    }
+
+    /// Plays a single song with radio-style autoplay after it (song cards, search).
+    pub fn play_from_meta(&mut self, meta: &fastube_core::TrackMeta) {
+        if meta.playlist_id.is_some() {
+            // Collections open their page instead of playing.
+            if let Some(pid) = meta.playlist_id.clone() {
+                self.open_playlist(pid);
+            }
+            return;
+        }
+        self.play_queue(vec![QueueTrack::from_meta(meta)], 0, "Radio".to_string());
+    }
+
+    /// Plays the playlist rows from `start` (row click / Play button).
+    pub fn play_queue_from_metas(
+        &mut self,
+        metas: Vec<fastube_core::TrackMeta>,
+        start: usize,
+        source: String,
+    ) {
+        self.play_queue(Self::queue_from_metas(&metas), start, source);
+    }
+
+    /// Plays whatever sits at queue_idx now (stream resolves async, local opens sync).
+    fn play_current(&mut self) {
+        let Some(track) = self.queue.get(self.queue_idx).cloned() else {
+            return;
+        };
+        if let Some(path) = track.id.strip_prefix("file:") {
+            let pos = self
+                .audio_playlist
+                .iter()
+                .position(|p| p.to_string_lossy() == path);
+            if let Some(pos) = pos {
+                self.audio_idx = pos;
+                self.open_slot(pos, OpenStyle::Fading);
+            } else {
+                self.toast("Local file missing from the playlist");
+            }
+            return;
+        }
+        if track.id.is_empty() {
+            return;
+        }
+        self.play_url(track.id.clone());
+    }
+
+    /// Local --file lists seed the queue once (titles + cover keys per file).
+    fn seed_local_queue(&mut self) {
+        if !self.queue.is_empty() || self.audio_playlist.is_empty() {
+            return;
+        }
+        self.queue = self
+            .audio_playlist
+            .iter()
+            .map(|p| QueueTrack::from_file(p))
+            .collect();
+        self.queue_idx = self.audio_idx;
+        self.queue_source = "Local files".to_string();
+    }
+
+    /// Autoplay top-up: when the queue is done, extend it with the song radio.
+    fn start_radio_topup(&mut self) {
+        let Some(last) = self.queue.last() else {
+            return;
+        };
+        if last.id.is_empty() || last.id.starts_with("file:") {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.radio_rx = Some(rx);
+        self.radio_pending_play = true;
+        let id = last.id.clone();
+        std::thread::Builder::new()
+            .name("fastube-radio".into())
+            .spawn(move || {
+                let out = match fastube_core::innertube::radio_queue(&id, None) {
+                    Ok((rows, _)) => rows,
+                    Err(_) => Vec::new(),
+                };
+                tx.send(out).ok();
+            })
+            .ok();
+    }
+
+    fn drain_radio_events(&mut self) -> usize {
+        let mut events = Vec::new();
+        if let Some(rx) = self.radio_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+
+        let count = events.len();
+        for rows in events {
+            self.radio_rx = None;
+            if rows.is_empty() {
+                self.radio_pending_play = false;
+                continue;
+            }
+            let was_at_end = self.queue_idx + 1 >= self.queue.len();
+            let start = self.queue.len();
+            self.queue.extend(rows);
+            if self.radio_pending_play && was_at_end {
+                self.queue_idx = start;
+                self.play_current();
+            }
+            self.radio_pending_play = false;
+        }
+
+        count
+    }
+
     /// Fetches the Google account name + avatar for the corner cluster.
     pub fn fetch_account(&mut self) {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -2117,6 +2378,7 @@ impl AppView {
         n += self.drain_guest();
         n += self.drain_tray();
         n += self.drain_account_events();
+        n += self.drain_radio_events();
         if self.audio_active() {
             n += self.drain_audio_events();
             n += self.drain_resolve_events();
@@ -2194,6 +2456,9 @@ impl AppView {
             Cmd::ToggleQueue => {
                 self.palette_open = false;
                 self.queue_lit = !self.queue_lit;
+                let mut settings = fastube_core::Settings::load();
+                settings.queue_open = self.queue_lit;
+                let _ = settings.save();
                 if self.queue_lit {
                     self.lyrics_lit = false;
                 }
@@ -2293,6 +2558,7 @@ impl Render for AppView {
         if self.signed_in && self.account_photo.is_none() && self.account_rx.is_none() {
             self.fetch_account();
         }
+        self.seed_local_queue();
         self.prefetch_page_covers();
 
         if self.fullscreen {

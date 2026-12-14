@@ -3,6 +3,7 @@
 // toggles already enforce that.
 
 use crate::appview::AppView;
+use crate::views::ic;
 use gpui::prelude::*;
 use gpui::{
     Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, rgb, rgba, uniform_list,
@@ -145,110 +146,258 @@ impl AppView {
             })
     }
 
-    /// Queue: the local playlist order (streams show as Now playing on top).
+    /// Queue: the "Up next" panel over the real play queue (ytm-rs parity).
     pub fn queue_panel(
         &mut self,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let t = self.theme();
-        let (title, _artist) = self.now_playing_label();
-        let idx = self.audio_idx;
-        let rows: Vec<String> = self
-            .audio_playlist
+        let idx = self.queue_idx;
+        let autoplay = self.autoplay;
+        let source = if self.queue_source.is_empty() {
+            "Queue".to_string()
+        } else {
+            self.queue_source.clone()
+        };
+        let rows: Vec<QueueRow> = self
+            .queue
             .iter()
-            .map(|p| {
-                p.file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default()
+            .enumerate()
+            .map(|(i, tr)| QueueRow {
+                title: tr.title.clone(),
+                line2: tr.artist.clone(),
+                dur: tr
+                    .duration_secs
+                    .map(crate::views::fmt_secs)
+                    .unwrap_or_default(),
+                current: i == idx,
+                art: tr.cover_url.as_deref().and_then(|u| self.art.get_by_key(u)),
             })
             .collect();
         let len = rows.len();
+        let view = cx.entity();
 
         div()
             .absolute()
             .top_0()
             .right_0()
-            .bottom(px(88.))
+            .bottom(px(86.))
             .w(px(PANEL_W))
             .bg(rgba(0x16131AD9))
             .border_l_1()
             .border_color(t.line())
             .flex()
             .flex_col()
+            // header: "Up next" + clear + close (ytm-rs parity)
             .child(
                 div()
-                    .h(px(48.))
+                    .h(px(52.))
                     .px(px(16.))
                     .flex()
                     .items_center()
+                    .gap(px(4.))
                     .child(
                         div()
                             .font_family("Figtree")
                             .font_weight(FontWeight::BOLD)
-                            .text_size(px(15.))
+                            .text_size(px(20.))
                             .text_color(t.fg())
-                            .child("Queue"),
+                            .child("Up next"),
                     )
                     .child(div().flex_1())
                     .child(
                         div()
-                            .id("q-close")
+                            .id("q-clear")
                             .cursor_pointer()
-                            .px(px(10.))
-                            .text_color(t.fg3())
-                            .hover(move |s| s.text_color(t.fg()))
+                            .p(px(6.))
+                            .rounded(px(6.))
+                            .hover(move |s| s.bg(rgba(0xFFFFFF1A)))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.queue_lit = false;
+                                this.queue_clear();
                                 cx.notify();
                             }))
-                            .child("x"),
+                            .child(ic("trash-2", 15., t.fg3())),
+                    )
+                    .child(
+                        div()
+                            .id("q-close")
+                            .cursor_pointer()
+                            .p(px(6.))
+                            .rounded(px(6.))
+                            .hover(move |s| s.bg(rgba(0xFFFFFF1A)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.queue_lit = false;
+                                let mut settings = fastube_core::Settings::load();
+                                settings.queue_open = false;
+                                let _ = settings.save();
+                                cx.notify();
+                            }))
+                            .child(ic("x", 15., t.fg3())),
                     ),
             )
+            // playing from + autoplay
             .child(
                 div()
                     .px(px(16.))
-                    .py(px(6.))
-                    .text_size(px(10.5))
-                    .text_color(t.fg3())
-                    .child("NOW PLAYING"),
+                    .pb(px(8.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(t.fg2())
+                            .truncate()
+                            .child(format!("Playing from {source}")),
+                    )
+                    .child(
+                        div()
+                            .id("q-autoplay")
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_autoplay(!this.autoplay);
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .w(px(32.))
+                                    .h(px(18.))
+                                    .rounded(px(9.))
+                                    .relative()
+                                    .when(autoplay, |s| s.bg(t.accent_a()))
+                                    .when(!autoplay, |s| s.bg(t.hover()))
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top(px(2.))
+                                            .when(autoplay, |k| k.right(px(2.)))
+                                            .when(!autoplay, |k| k.left(px(2.)))
+                                            .size(px(14.))
+                                            .rounded_full()
+                                            .bg(rgba(0xFFFFFFFFFF)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .text_color(t.fg2())
+                                    .child("Autoplay similar songs"),
+                            ),
+                    ),
             )
-            .child(
-                div()
-                    .px(px(16.))
-                    .py(px(6.))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.accent_a())
-                    .truncate()
-                    .child(title),
-            )
-            .child(if len > 1 {
-                div()
-                    .px(px(16.))
-                    .py(px(6.))
-                    .text_size(px(10.5))
-                    .text_color(t.fg3())
-                    .child("NEXT UP")
-                    .into_any_element()
-            } else {
-                div().into_any_element()
-            })
+            // rows
             .child(
                 div()
                     .id("q-list")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .children((idx + 1..len).map(|i| {
-                        let view = cx.entity();
-                        let label = rows[i].clone();
-                        queue_row(i, label, len, view)
-                    })),
+                    .children(
+                        rows.into_iter()
+                            .enumerate()
+                            .map(|(i, row)| queue_row(i, row, t, view.clone())),
+                    ),
             )
     }
 }
 
+/// One "Up next" row snapshot (art resolved from the cache at snapshot time).
+struct QueueRow {
+    title: String,
+    line2: String,
+    dur: String,
+    current: bool,
+    art: Option<std::sync::Arc<gpui::RenderImage>>,
+}
+
+fn queue_row(
+    i: usize,
+    row: QueueRow,
+    t: crate::theme::Theme,
+    view: gpui::Entity<AppView>,
+) -> impl IntoElement + use<> {
+    let jump = view.clone();
+    let remove = view.clone();
+    div()
+        .id(ElementId::NamedInteger("q".into(), i as u64))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .px(px(16.))
+        .py(px(6.))
+        .when(row.current, |s| s.bg(gpui::rgba(0xFFFFFF16)))
+        .hover(move |s| s.bg(gpui::rgba(0xFFFFFF12)))
+        .on_click(move |_, _, app| {
+            jump.update(app, |this, cx| {
+                this.queue_jump(i);
+                cx.notify();
+            });
+        })
+        .child(match row.art {
+            Some(img) => gpui::img(crate::art::source(img))
+                .size(px(40.))
+                .flex_none()
+                .rounded(px(5.))
+                .overflow_hidden()
+                .into_any_element(),
+            None => div()
+                .size(px(40.))
+                .flex_none()
+                .rounded(px(5.))
+                .bg(gpui::rgba(0xFFFFFF22))
+                .into_any_element(),
+        })
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(14.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .when(row.current, |s| s.text_color(t.accent_a()))
+                        .when(!row.current, |s| s.text_color(t.fg()))
+                        .truncate()
+                        .child(row.title),
+                )
+                .when(!row.line2.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(t.fg2())
+                            .truncate()
+                            .child(row.line2),
+                    )
+                }),
+        )
+        .child(div().text_size(px(13.)).text_color(t.fg3()).child(row.dur))
+        .when(!row.current, |s| {
+            s.child(
+                div()
+                    .id(ElementId::NamedInteger("qdel".into(), i as u64))
+                    .cursor_pointer()
+                    .p(px(4.))
+                    .rounded(px(6.))
+                    .text_color(t.fg3())
+                    .hover(move |s| s.bg(gpui::rgba(0xFFFFFF22)).text_color(t.fg()))
+                    .on_click(move |_, _, app| {
+                        remove.update(app, |this, cx| {
+                            cx.stop_propagation();
+                            this.queue_remove(i);
+                            cx.notify();
+                        });
+                    })
+                    .child(ic("x", 12., t.fg3())),
+            )
+        })
+}
 fn lyric_row(
     i: usize,
     text: &str,

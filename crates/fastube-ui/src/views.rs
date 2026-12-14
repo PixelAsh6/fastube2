@@ -865,10 +865,13 @@ impl AppView {
                             ))
                             .child(self.pbtn(
                                 "pb-repeat",
-                                "repeat",
-                                self.repeat,
+                                match self.repeat_mode {
+                                    crate::appview::RepeatMode::One => "repeat-1",
+                                    _ => "repeat",
+                                },
+                                self.repeat_mode != crate::appview::RepeatMode::Off,
                                 cx.listener(|this, _, _, cx| {
-                                    this.repeat = !this.repeat;
+                                    this.cycle_repeat();
                                     cx.notify();
                                 }),
                             )),
@@ -1097,16 +1100,18 @@ impl AppView {
         let instrumental = lyrics.as_ref().map(|l| l.instrumental).unwrap_or(false);
         let lyric_loading = self.lyrics_loading;
 
-        // Queue column data.
+        // Queue column data (the real queue, not just local files).
         let q_title = title.clone();
-        let q_idx = self.audio_idx;
+        let q_idx = self.queue_idx;
         let q_rows: Vec<String> = self
-            .audio_playlist
+            .queue
             .iter()
-            .map(|p| {
-                p.file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default()
+            .map(|t| {
+                if t.artist.is_empty() {
+                    t.title.clone()
+                } else {
+                    format!("{} \u{2022} {}", t.title, t.artist)
+                }
             })
             .collect();
         let q_len = q_rows.len();
