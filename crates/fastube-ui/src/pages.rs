@@ -743,13 +743,45 @@ impl AppView {
         let filter = self.filter.read(cx).value().to_lowercase();
 
         // Owned snapshot (Arc'd art) so the uniform_list closure stays 'static.
-        let (pl_title, pl_subtitle, pl_cover) = match self.playlist_page.as_ref() {
-            Some(p) if p.id == id => (
-                p.title.clone(),
-                p.subtitle.clone(),
-                p.cover.clone().and_then(|u| self.art.get_by_key(&u)),
-            ),
-            _ => (String::new(), String::new(), None),
+        let (pl_title, pl_subtitle, pl_cover, pl_owner, pl_count, pl_total, pl_desc) =
+            match self.playlist_page.as_ref() {
+                Some(p) if p.id == id => (
+                    p.title.clone(),
+                    p.subtitle.clone(),
+                    p.cover.clone().and_then(|u| self.art.get_by_key(&u)),
+                    p.owner.clone(),
+                    p.track_count,
+                    p.total_duration_secs,
+                    p.description.clone(),
+                ),
+                _ => (
+                    String::new(),
+                    String::new(),
+                    None,
+                    String::new(),
+                    None,
+                    0.0,
+                    None,
+                ),
+            };
+        let shown_count = pl_count.unwrap_or(track_total);
+        let byline = if !pl_owner.is_empty() && shown_count > 0 {
+            format!("{} \u{2022} {} songs", pl_owner, shown_count)
+        } else if !pl_owner.is_empty() {
+            pl_owner.clone()
+        } else if shown_count > 0 {
+            format!("{} songs", shown_count)
+        } else {
+            pl_subtitle.clone()
+        };
+        let meta_line = if pl_total > 60.0 {
+            format!(
+                "{} songs \u{2022} {} min",
+                shown_count,
+                (pl_total / 60.0).round() as i64
+            )
+        } else {
+            String::new()
         };
         let rows: Vec<PlRow> = match self.playlist_page.as_ref() {
             Some(p) if p.id == id => p
@@ -797,11 +829,11 @@ impl AppView {
                     .gap(px(22.))
                     .child(match pl_cover {
                         Some(img) => gpui::img(crate::art::source(img))
-                            .size(px(180.))
+                            .size(px(232.))
                             .rounded(px(10.))
                             .overflow_hidden()
                             .into_any_element(),
-                        None => art_swatch(0x2b1a4d, 180., 10.).into_any_element(),
+                        None => art_swatch(0x2b1a4d, 232., 10.).into_any_element(),
                     })
                     .child(
                         div()
@@ -810,7 +842,8 @@ impl AppView {
                             .gap(px(4.))
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.fg2())
                                     .child("PLAYLIST"),
                             )
@@ -818,7 +851,7 @@ impl AppView {
                                 div()
                                     .font_family("Figtree")
                                     .font_weight(FontWeight::BOLD)
-                                    .text_size(px(32.))
+                                    .text_size(px(40.))
                                     .when(pl_title.is_empty(), |s| s.text_color(t.fg3()))
                                     .text_color(t.fg())
                                     .child(if pl_title.is_empty() {
@@ -831,13 +864,27 @@ impl AppView {
                                         pl_title
                                     }),
                             )
-                            .child(div().text_size(px(12.5)).text_color(t.fg2()).child(
-                                if pl_subtitle.is_empty() {
-                                    format!("{track_total} songs")
-                                } else {
-                                    pl_subtitle
-                                },
-                            )),
+                            .when(!byline.is_empty(), |col| {
+                                col.child(div().text_size(px(15.)).text_color(t.fg()).child(byline))
+                            })
+                            .when(!meta_line.is_empty(), |col| {
+                                col.child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .text_color(t.fg2())
+                                        .child(meta_line),
+                                )
+                            })
+                            .when_some(pl_desc.filter(|d| !d.is_empty()), |col, desc| {
+                                col.child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .text_color(t.fg2())
+                                        .max_w(px(560.))
+                                        .line_limit(2)
+                                        .child(desc),
+                                )
+                            }),
                     ),
             )
             // actions: play / shuffle / sort / find-in-list

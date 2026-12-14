@@ -223,9 +223,9 @@ impl AppView {
             .items_center()
             .gap(px(12.))
             .px(px(12.))
-            .py(px(9.))
+            .h(px(42.))
             .rounded(px(8.))
-            .text_size(px(14.))
+            .text_size(px(15.))
             .when(active, |s| {
                 s.bg(rgba(0xFFFFFF29))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -234,7 +234,7 @@ impl AppView {
             .when(!active, |s| s.text_color(rgba(0xFFFFFFD9)))
             .hover(|s| s.bg(rgba(0xFFFFFF1A)))
             .on_click(on)
-            .child(ic(icon_name, 18., rgba(0xFFFFFFFF)))
+            .child(ic(icon_name, 19., rgba(0xFFFFFFFF)))
             .child(label)
     }
 
@@ -251,12 +251,12 @@ impl AppView {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(40.))
+            .size(px(42.))
             .rounded(px(10.))
             .when(active, |s| s.bg(rgba(0xFFFFFF29)))
             .hover(|s| s.bg(rgba(0xFFFFFF1A)))
             .on_click(on)
-            .child(ic(icon_name, 18., rgba(0xFFFFFFFF)))
+            .child(ic(icon_name, 19., rgba(0xFFFFFFFF)))
     }
 
     fn nav_click(&self, route: Route, cx: &mut Context<Self>) -> OnClick {
@@ -419,8 +419,9 @@ impl AppView {
 
     // ---------- top bar (transparent over the content gradient) ----------
 
-    pub fn top_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn top_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
+        let query = self.search.read(cx).value().trim().to_string();
         let can_back = self.hist_pos > 0;
         let can_fwd = self.hist_pos + 1 < self.history.len();
         div()
@@ -468,22 +469,40 @@ impl AppView {
                     .min_w_0()
                     .max_w(px(560.))
                     .mx(px(10.))
-                    .h(px(38.))
+                    .h(px(42.))
                     .flex()
                     .items_center()
                     .gap(px(10.))
                     .px(px(14.))
-                    .rounded(px(19.))
-                    .bg(t.surface())
-                    .border_1()
-                    .border_color(t.line())
-                    .child(ic("search", 16., t.fg3()))
+                    .rounded(px(21.))
+                    .bg(rgba(0xFFFFFF14))
+                    .child(ic("search", 17., t.fg3()))
                     .child(
                         gpui_kit::component::input::Input::new(&self.search)
                             .appearance(false)
                             .h_full()
                             .flex_1(),
-                    ),
+                    )
+                    .when(!query.is_empty(), |pill| {
+                        pill.child(
+                            div()
+                                .id("search-clear")
+                                .cursor_pointer()
+                                .size(px(28.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .hover(|s| s.bg(rgba(0xFFFFFF22)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.search.update(cx, |state, cx| {
+                                        state.set_value("", window, cx);
+                                    });
+                                    cx.notify();
+                                }))
+                                .child(ic("x", 14., t.fg2())),
+                        )
+                    }),
             )
             .child(drag_spacer(self.hwnd))
             .child(
@@ -523,7 +542,22 @@ impl AppView {
                                         this.settings_tab = 0;
                                         cx.notify();
                                     }))
-                                    .child(ic("user", 13., rgba(0xFFFFFFFF))),
+                                    .child(
+                                        match self
+                                            .account_photo
+                                            .as_deref()
+                                            .and_then(|u| self.art.get_by_key(u))
+                                        {
+                                            Some(img) => gpui::img(crate::art::source(img))
+                                                .size_full()
+                                                .rounded_full()
+                                                .overflow_hidden()
+                                                .into_any_element(),
+                                            None => {
+                                                ic("user", 13., rgba(0xFFFFFFFF)).into_any_element()
+                                            }
+                                        },
+                                    ),
                             )
                             .child(div().w(px(1.)).h(px(18.)).mx(px(6.)).bg(rgba(0xFFFFFF40)))
                             .child(self.cap_btn(
@@ -719,15 +753,15 @@ impl AppView {
                                     });
                                 match art {
                                     Some(img) => gpui::img(crate::art::source(img))
-                                        .size(px(54.))
+                                        .size(px(60.))
                                         .flex_none()
-                                        .rounded(px(8.))
+                                        .rounded(px(6.))
                                         .overflow_hidden()
                                         .into_any_element(),
                                     None => div()
-                                        .size(px(54.))
+                                        .size(px(60.))
                                         .flex_none()
-                                        .rounded(px(8.))
+                                        .rounded(px(6.))
                                         .bg(rgb(0x0F3B52))
                                         .into_any_element(),
                                 }
@@ -740,14 +774,14 @@ impl AppView {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_size(px(14.))
+                                            .text_size(px(15.))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .truncate()
                                             .child(title),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.))
+                                            .text_size(px(13.5))
                                             .text_color(rgba(0xFFFFFF9E))
                                             .truncate()
                                             .child(artist),
@@ -807,7 +841,7 @@ impl AppView {
                                 div()
                                     .id("playpause")
                                     .cursor_pointer()
-                                    .size(px(44.))
+                                    .size(px(46.))
                                     .rounded_full()
                                     .bg(white)
                                     .flex()
@@ -1003,6 +1037,7 @@ impl AppView {
         let t = self.theme();
         div()
             .id(id)
+            .relative()
             .cursor_pointer()
             .size(px(36.))
             .rounded(px(18.))
@@ -1014,9 +1049,19 @@ impl AppView {
             .on_click(on)
             .child(ic(
                 icon_name,
-                17.,
+                18.,
                 if lit { t.accent_a() } else { rgba(0xFFFFFFD9) },
             ))
+            .when(lit, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .bottom(px(1.))
+                        .size(px(2.))
+                        .rounded_full()
+                        .bg(t.accent_a()),
+                )
+            })
     }
 }
 

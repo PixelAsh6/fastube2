@@ -111,6 +111,10 @@ pub struct AppView {
     pub home_chips: Vec<fastube_core::models::MoodChip>,
     /// The signed-in saved playlists (sidebar list, "Owner - N tracks" lines).
     pub saved_playlists: Vec<fastube_core::TrackMeta>,
+    /// Google account display name + avatar URL (corner cluster photo).
+    pub account_name: String,
+    pub account_photo: Option<String>,
+    account_rx: Option<Receiver<Result<(String, Option<String>), String>>>,
     /// Cover URLs already queued for the lazy fetcher (no duplicate threads).
     pending_covers: std::collections::HashSet<String>,
     pub home_feed: Option<Vec<FeedSection>>,
@@ -368,6 +372,9 @@ impl AppView {
             explore_feed: None,
             explore_rx: None,
             saved_playlists: Vec::new(),
+            account_name: String::new(),
+            account_photo: None,
+            account_rx: None,
             pending_covers: std::collections::HashSet::new(),
             playlist_tx: Some(playlist_tx),
             playlist_rx: Some(playlist_rx),
@@ -1581,6 +1588,7 @@ impl AppView {
                     self.fetch_home_feed();
                     self.explore_feed = None;
                     self.fetch_explore();
+                    self.fetch_account();
                 }
                 Ok(false) => {} // window closed without a session
                 Err(e) => self.toast(format!("Sign in failed: {e}")),
@@ -2053,6 +2061,45 @@ impl AppView {
         }
     }
 
+    /// Fetches the Google account name + avatar for the corner cluster.
+    pub fn fetch_account(&mut self) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.account_rx = Some(rx);
+        std::thread::Builder::new()
+            .name("fastube-account".into())
+            .spawn(move || {
+                tx.send(fastube_core::innertube::account_info()).ok();
+            })
+            .ok();
+    }
+
+    fn drain_account_events(&mut self) -> usize {
+        let mut events = Vec::new();
+        if let Some(rx) = self.account_rx.as_ref() {
+            while let Ok(ev) = rx.try_recv() {
+                events.push(ev);
+            }
+        }
+
+        let count = events.len();
+        for ev in events {
+            match ev {
+                Ok((name, photo)) => {
+                    self.account_name = name;
+                    if let Some(url) = photo {
+                        self.request_cover(&url);
+                        self.account_photo = Some(url);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("account info unavailable: {e}");
+                }
+            }
+        }
+
+        count
+    }
+
     /// Drains every worker channel; returns how many events were processed. Used by
     /// both the render path and the wake loop.
     pub fn drain_all(&mut self) -> usize {
@@ -2069,6 +2116,7 @@ impl AppView {
         n += self.drain_remote();
         n += self.drain_guest();
         n += self.drain_tray();
+        n += self.drain_account_events();
         if self.audio_active() {
             n += self.drain_audio_events();
             n += self.drain_resolve_events();
@@ -2241,6 +2289,10 @@ impl Render for AppView {
             }));
         }
 
+        // Restored session: fetch the account name + photo once (sign-in path refetches).
+        if self.signed_in && self.account_photo.is_none() && self.account_rx.is_none() {
+            self.fetch_account();
+        }
         self.prefetch_page_covers();
 
         if self.fullscreen {
