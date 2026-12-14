@@ -6,7 +6,8 @@ use crate::assets::icon;
 use crate::state::Route;
 use gpui::prelude::*;
 use gpui::{
-    Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative, rgb, rgba,
+    ClickEvent, Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, relative,
+    rgb, rgba,
 };
 
 #[derive(Clone, PartialEq)]
