@@ -192,6 +192,8 @@ pub struct ResolveChannels {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpenStyle {
     Fading,
+    /// Manual switch: crossfade starts now, no audible-end wait.
+    Immediate,
 }
 
 pub struct AppView {
@@ -267,6 +269,12 @@ pub struct AppView {
     pub lyrics_scroll: gpui::UniformListScrollHandle,
     /// Last line index the fullscreen lyric pane scrolled to (skip repeat scroll calls).
     pub fs_scroll_target: Option<usize>,
+    /// Set by manual switches (next/prev/queue click): the pending open must crossfade
+    /// NOW instead of waiting for the old track's audible end (smart switch).
+    pub pending_hard_open: bool,
+    /// Shortcut rebind capture: Some(slot id) while waiting for the next keystroke.
+    /// Slots: 1 = fullscreen, 2 = queue column, 3 = output A/B flip.
+    pub rebinding: Option<u8>,
     // M7 downloads: job sender to the manager thread, events back, cached index.
     pub download_tx: Option<Sender<DownloadJob>>,
     pub download_rx: Option<Receiver<DownloadEvent>>,
@@ -555,6 +563,8 @@ impl AppView {
             lyrics_key: None,
             lyrics_scroll: gpui::UniformListScrollHandle::new(),
             fs_scroll_target: None,
+            pending_hard_open: false,
+            rebinding: None,
             download_tx: Some(download_tx),
             download_rx: Some(download_rx),
             downloads: fastube_core::downloads::load_index(),
@@ -718,7 +728,7 @@ impl AppView {
             .and_then(|p| self.art.get(p))
     }
 
-    fn open_slot(&mut self, idx: usize, _style: OpenStyle) {
+    fn open_slot(&mut self, idx: usize, style: OpenStyle) {
         let len = self.audio_playlist.len();
         if len == 0 {
             self.toast("Launch with --file <folder> for local playback");
@@ -728,7 +738,10 @@ impl AppView {
         let path = self.audio_playlist[idx].clone();
         // Engine ops borrow self.audio; finish them before touching &mut self again.
         let opened = self.audio.as_ref().map(|eng| {
-            let result = eng.open_file(&path);
+            let result = match style {
+                OpenStyle::Immediate => eng.open_file_immediate(&path),
+                OpenStyle::Fading => eng.open_file(&path),
+            };
             let dur = eng.duration_secs();
             (result, dur)
         });
@@ -1868,8 +1881,15 @@ impl AppView {
         for ev in resolved {
             match ev {
                 Ok(info) => {
+                    let hard = self.pending_hard_open;
+                    self.pending_hard_open = false;
                     let msg = if let Some(eng) = self.audio.as_ref() {
-                        match eng.open_file(Path::new(&info.stream_url)) {
+                        let opened = if hard {
+                            eng.open_file_immediate(Path::new(&info.stream_url))
+                        } else {
+                            eng.open_file(Path::new(&info.stream_url))
+                        };
+                        match opened {
                             Ok(()) => format!("Playing {} - {}", info.artist, info.title),
                             Err(e) => format!("Play failed: {e}"),
                         }
@@ -1901,6 +1921,7 @@ impl AppView {
 
     /// Manual next: shuffle picks a random track, otherwise wraps around the queue.
     pub fn audio_next(&mut self) {
+        self.pending_hard_open = true;
         let len = self.queue.len();
         if len == 0 {
             self.toast("Nothing queued yet");
@@ -1925,6 +1946,7 @@ impl AppView {
 
     /// Manual previous: restart if more than 3 s in, else the previous track.
     pub fn audio_prev(&mut self) {
+        self.pending_hard_open = true;
         if let Some(eng) = self.audio.as_ref()
             && eng.position_secs() > 3.0
         {
@@ -1989,6 +2011,7 @@ impl AppView {
         if idx >= self.queue.len() {
             return;
         }
+        self.pending_hard_open = true;
         self.queue_idx = idx;
         self.play_current();
     }
@@ -2386,7 +2409,16 @@ impl AppView {
                 .position(|p| p.to_string_lossy() == path);
             if let Some(pos) = pos {
                 self.audio_idx = pos;
-                self.open_slot(pos, OpenStyle::Fading);
+                let hard = self.pending_hard_open;
+                self.pending_hard_open = false;
+                self.open_slot(
+                    pos,
+                    if hard {
+                        OpenStyle::Immediate
+                    } else {
+                        OpenStyle::Fading
+                    },
+                );
             } else {
                 self.toast("Local file missing from the playlist");
             }
@@ -2827,6 +2859,52 @@ impl Render for AppView {
             .flex_col()
             .font_family("Inter")
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                let Some(slot) = this.rebinding else {
+                    return;
+                };
+                let ks = &event.keystroke;
+                let key = ks.key.as_str();
+                if key == "escape" {
+                    this.rebinding = None;
+                    this.toast("Rebind cancelled");
+                    cx.notify();
+                    return;
+                }
+                let mut combo = String::new();
+                if ks.modifiers.control {
+                    combo.push_str("ctrl-");
+                }
+                if ks.modifiers.alt {
+                    combo.push_str("alt-");
+                }
+                if ks.modifiers.shift && key != "shift" {
+                    combo.push_str("shift-");
+                }
+                combo.push_str(key);
+                let slot_name = match slot {
+                    1 => {
+                        let mut s = fastube_core::Settings::load();
+                        s.bind_fullscreen = combo.clone();
+                        let _ = s.save();
+                        "Fullscreen"
+                    }
+                    2 => {
+                        let mut s = fastube_core::Settings::load();
+                        s.bind_queue = combo.clone();
+                        let _ = s.save();
+                        "Queue column"
+                    }
+                    // Slot 3 (global A/B hotkey) stays fixed: the global-hotkey manager
+                    // is registered once per process and intentionally leaked.
+                    3 => "Output A/B flip",
+                    _ => "Shortcut",
+                };
+                this.rebinding = None;
+                this.apply_key_binds(cx);
+                this.toast(format!("{slot_name}: {combo}"));
+                cx.notify();
+            }))
             .bg(t.bg())
             .text_color(t.fg())
             .on_action(cx.listener(|this, _: &OpenPalette, _, cx| {
@@ -2845,14 +2923,16 @@ impl Render for AppView {
                 } else if this.fullscreen {
                     this.fullscreen = false;
                     this.fs_queue = false;
+                    window.toggle_fullscreen();
                 }
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &ToggleFullscreen, _, cx| {
+            .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
                 this.fullscreen = !this.fullscreen;
                 if !this.fullscreen {
                     this.fs_queue = false;
                 }
+                window.toggle_fullscreen();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleFsQueue, _, cx| {
@@ -2958,14 +3038,31 @@ impl Render for AppView {
     }
 }
 
+/// Bindings from the user's saved keys (Settings > Keyboard shortcuts). The fixed rows
+/// (Ctrl+K, Escape) never move; media keys go through SMTC, not the keymap.
 pub fn key_bindings() -> Vec<KeyBinding> {
+    let cfg = fastube_core::Settings::load();
+    // KeyBinding::new wants 'static; each rebind leaks ~3 short strings, fine for a
+    // user-initiated action that happens a handful of times ever.
+    let ab: &'static str = Box::leak(cfg.bind_ab.into_boxed_str());
+    let fs: &'static str = Box::leak(cfg.bind_fullscreen.into_boxed_str());
+    let q: &'static str = Box::leak(cfg.bind_queue.into_boxed_str());
     vec![
         KeyBinding::new("ctrl-k", OpenPalette, None),
         KeyBinding::new("escape", CloseOverlay, None),
-        KeyBinding::new("shift-down", SwitchOutputAB, None),
-        KeyBinding::new("f", ToggleFullscreen, None),
-        KeyBinding::new("q", ToggleFsQueue, None),
+        KeyBinding::new(ab, SwitchOutputAB, None),
+        KeyBinding::new(fs, ToggleFullscreen, None),
+        KeyBinding::new(q, ToggleFsQueue, None),
     ]
+}
+
+impl AppView {
+    /// Re-applies the saved key map after a rebind: keymap swaps wholesale.
+    pub fn apply_key_binds(&mut self, cx: &mut Context<Self>) {
+        let binds = key_bindings();
+        cx.clear_key_bindings();
+        cx.bind_keys(binds);
+    }
 }
 
 pub const WINDOW_MIN: (f32, f32) = (720., 520.);

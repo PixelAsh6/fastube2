@@ -1119,54 +1119,141 @@ impl AppView {
             )
     }
 
-    /// Shortcuts tab: the current key map (custom binds land with the settings
-    /// deep-dive; these are the shipped defaults).
-    fn shortcuts_settings(&mut self, _cx: &mut Context<Self>) -> impl IntoElement {
+    /// Shortcuts tab: card layout; F (fullscreen) and Q (queue column) are rebindable -
+    /// click the key chip, press the new key. Global hooks and media keys stay fixed.
+    fn shortcuts_settings(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.theme();
-        let binds: &[(&str, &str)] = &[
-            ("Ctrl+K", "Command palette (paste a YouTube URL or search)"),
-            ("Escape", "Close palette / overlays / fullscreen"),
-            ("Shift+Down", "Flip between pinned outputs A/B (global)"),
-            ("F", "Toggle fullscreen"),
-            ("Q", "Toggle the fullscreen queue column"),
-            ("Media keys", "Play/pause/next/prev via Windows SMTC"),
+        let cfg = fastube_core::Settings::load();
+        let rebinding = self.rebinding;
+        let view = cx.entity();
+        let chip = |label: String, accent: bool| {
+            div()
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(px(7.))
+                .bg(if accent {
+                    rgba(0xFFFFFF1F)
+                } else {
+                    rgba(0xFFFFFF12)
+                })
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if accent { t.accent_a() } else { t.fg2() })
+                .child(label)
+        };
+
+        // (keystroke shown, description, slot: None = fixed)
+        let rows: Vec<(String, String, Option<u8>)> = vec![
+            (
+                "Ctrl+K".into(),
+                "Command palette (paste a YouTube URL or search)".into(),
+                None,
+            ),
+            (
+                "Escape".into(),
+                "Close palette / overlays / fullscreen".into(),
+                None,
+            ),
+            (
+                cfg.bind_ab.clone(),
+                "Flip between pinned outputs A/B (global; fixed)".into(),
+                None,
+            ),
+            (
+                cfg.bind_fullscreen.clone(),
+                "Toggle fullscreen".into(),
+                Some(1),
+            ),
+            (
+                cfg.bind_queue.clone(),
+                "Toggle the fullscreen queue column".into(),
+                Some(2),
+            ),
+            (
+                "Media keys".into(),
+                "Play/pause/next/prev via Windows SMTC".into(),
+                None,
+            ),
         ];
+
+        let list = rows
+            .into_iter()
+            .map(|(keys, desc, slot)| {
+                let editing = rebinding == slot && slot.is_some();
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .px(px(20.))
+                    .py(px(14.))
+                    .min_h(px(58.));
+                let row = match slot {
+                    Some(id) => {
+                        let view = view.clone();
+                        row.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .text_size(px(14.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(t.fg())
+                                        .child(desc),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .text_color(t.fg2())
+                                        .child("Click the key, then press the new one."),
+                                ),
+                        )
+                        .child(if editing {
+                            chip("Press a key... (Esc cancels)".into(), true).into_any_element()
+                        } else {
+                            div()
+                                .id(gpui::ElementId::NamedInteger("rebind".into(), id as u64))
+                                .cursor_pointer()
+                                .on_click(move |_, _, app| {
+                                    view.update(app, |this, cx| {
+                                        this.rebinding = Some(id);
+                                        this.toast("Press the new key now");
+                                        cx.notify();
+                                    });
+                                })
+                                .child(chip(keys, true))
+                                .into_any_element()
+                        })
+                    }
+                    None => row
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(13.5))
+                                .text_color(t.fg())
+                                .child(desc),
+                        )
+                        .child(chip(keys, false).into_any_element()),
+                };
+                row.into_any_element()
+            })
+            .collect();
+
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
+            .gap(px(14.))
             .child(
                 div()
                     .text_size(px(13.))
                     .text_color(t.fg3())
                     .child("Settings > Shortcuts"),
             )
-            .children(binds.iter().map(|(keys, desc)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(14.))
-                    .px(px(10.))
-                    .py(px(8.))
-                    .rounded(px(8.))
-                    .hover(move |s| s.bg(t.hover()))
-                    .child(
-                        div()
-                            .w(px(120.))
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(t.accent_a())
-                            .child(*keys),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.5))
-                            .text_color(t.fg2())
-                            .child(*desc),
-                    )
-            }))
+            .child(self.setting_card("Keyboard", list).into_any_element())
     }
 
     /// Connections tab: Spotify session + playlist import (M7).

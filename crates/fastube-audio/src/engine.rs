@@ -63,6 +63,9 @@ struct EngineShared {
     underruns: AtomicU64,
     /// Set once any track has been opened (first open never fades).
     has_track: AtomicBool,
+    /// Output device the user picked (None = system default). Every stream rebuild
+    /// (track open, rate change) must honor it or the switch silently reverts.
+    device: std::sync::Mutex<Option<String>>,
 }
 
 impl EngineShared {
@@ -112,6 +115,7 @@ impl AudioEngine {
             rate: AtomicU64::new(rate as u64),
             underruns: AtomicU64::new(0),
             has_track: AtomicBool::new(false),
+            device: std::sync::Mutex::new(None),
         });
         shared.clock.set_rate(rate);
 
@@ -164,6 +168,17 @@ impl AudioEngine {
     /// Replaces the current track. Crossfades when the engine is already playing, the
     /// transition allows it, and both tracks share a rate; otherwise hard-opens.
     pub fn open_file(&self, path: &Path) -> Result<(), String> {
+        self.open_inner(path, false)
+    }
+
+    /// A user-initiated switch (next/prev/click): the crossfade starts NOW. The smart
+    /// modifier (wait for the old track's audible end) is auto-advance only, otherwise a
+    /// manual next keeps playing the old song for its remaining minutes.
+    pub fn open_file_immediate(&self, path: &Path) -> Result<(), String> {
+        self.open_inner(path, true)
+    }
+
+    fn open_inner(&self, path: &Path, immediate: bool) -> Result<(), String> {
         let src = TrackSource::open(path)?;
         let (rate, channels, dur) = (src.rate, src.channels, src.duration_secs);
         let tr = *self.transition.lock().expect("transition mutex");
@@ -177,7 +192,7 @@ impl AudioEngine {
             && tr.seconds > 0.0
             && same_rate;
         eprintln!(
-            "engine: open_file {} rate={rate} ch={channels} dur={dur:.1} fade={can_fade}",
+            "engine: open_file {} rate={rate} ch={channels} dur={dur:.1} fade={can_fade} immediate={immediate}",
             path.display()
         );
 
@@ -185,8 +200,10 @@ impl AudioEngine {
             self.load_into_slot(b, Box::new(src))?;
             let clock_frames = self.shared.clock.frames();
             let total_frames = (tr.seconds * rate as f64).round() as u64;
-            let start_frame = if tr.smart_switch {
-                u64::MAX // armed on the AudibleEnd event
+            let start_frame = if immediate {
+                clock_frames // crossfade right now, no audible-end wait
+            } else if tr.smart_switch {
+                u64::MAX // armed on the AudibleEnd event (auto-advance only)
             } else {
                 let lead = (dur - self.position_secs() - tr.seconds).max(0.0);
                 clock_frames + (lead * rate as f64).round() as u64
@@ -313,15 +330,34 @@ impl AudioEngine {
         let device = found.ok_or_else(|| format!("device not found: {name}"))?;
         let rate = self.shared.rate.load(Ordering::Relaxed) as u32;
         let channels = self.shared.channels.load(Ordering::Relaxed) as u16;
-        let new_stream = open_stream_at(&device, Arc::clone(&self.shared), rate, channels)?;
-        if let Ok(mut slot) = self.stream.lock() {
-            *slot = Some(new_stream); // old stream drops (WASAPI stops it); rings untouched
+        eprintln!("engine: switching output to {name} ({rate} Hz, {channels} ch)");
+        if let Ok(mut picked) = self.shared.device.lock() {
+            *picked = Some(name.to_string());
         }
+        let new_stream = open_stream_at(&device, Arc::clone(&self.shared), rate, channels)?;
+        // Drop the old stream AFTER the new one is live: WASAPI keeps rendering through
+        // the old render client until its Stream value drops, so a gapless handover
+        // swaps the slot while both are briefly open.
+        let old = self
+            .stream
+            .lock()
+            .map(|mut slot| slot.replace(new_stream))
+            .map_err(|_| "stream slot poisoned".to_string())?;
+        drop(old);
         Ok(())
     }
 
     fn rebuild_stream(&self, rate: u32, channels: u16) -> Result<(), String> {
-        let device = dev::default_device()?;
+        let picked = self.shared.device.lock().ok().and_then(|d| d.clone());
+        let device = match picked {
+            Some(name) => dev::host()
+                .output_devices()
+                .map_err(|e| format!("enumerate outputs: {e}"))?
+                .into_iter()
+                .find(|d| d.to_string() == name)
+                .ok_or_else(|| format!("picked device missing: {name}"))?,
+            None => dev::default_device()?,
+        };
         let new_stream = open_stream_at(&device, Arc::clone(&self.shared), rate, channels)?;
         if let Ok(mut slot) = self.stream.lock() {
             *slot = Some(new_stream);

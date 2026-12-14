@@ -479,7 +479,7 @@ impl AppView {
                     .gap(px(10.))
                     .px(px(14.))
                     .rounded(px(21.))
-                    .bg(rgba(0xFFFFFF80))
+                    .bg(rgba(0xFFFFFF73))
                     .child(ic("search", 17., t.fg()))
                     .child(
                         gpui_kit::component::input::Input::new(&self.search)
@@ -744,6 +744,11 @@ impl AppView {
         };
         let white = rgba(0xFFFFFFFF);
         let play_icon = if playing { "pause" } else { "play" };
+        let idle = self.current_stream.is_none() && self.queue.is_empty() && !self.audio_active();
+        if idle {
+            // Nothing has played yet: a bare strip, no phantom controls.
+            return div().h(px(88.)).flex_none().bg(t.bar());
+        }
 
         div()
             .h(px(88.))
@@ -1056,9 +1061,10 @@ impl AppView {
                             .child(self.pbtn(
                                 "pb-fullscreen",
                                 "fullscreen",
-                                true,
-                                cx.listener(|this, _, _, cx| {
-                                    this.fullscreen = true;
+                                false,
+                                cx.listener(|this, _, window, cx| {
+                                    this.fullscreen = !this.fullscreen;
+                                    window.toggle_fullscreen();
                                     cx.notify();
                                 }),
                             )),
@@ -1271,9 +1277,10 @@ impl AppView {
                 }),
             )
             .on_action(
-                cx.listener(|this, _: &crate::appview::ToggleFullscreen, _, cx| {
+                cx.listener(|this, _: &crate::appview::ToggleFullscreen, window, cx| {
                     this.fullscreen = false;
                     this.fs_queue = false;
+                    window.toggle_fullscreen();
                     cx.notify();
                 }),
             )
@@ -1315,21 +1322,22 @@ impl AppView {
                                         div()
                                             .id("fs-vol")
                                             .h(px(art_size))
-                                            .w(px(34.))
+                                            .w(px(22.))
                                             .flex()
                                             .flex_col()
+                                            .justify_end()
                                             .gap(px(3.))
-                                            .children((0..20).rev().map(|i| {
-                                                let on = (i + 1) * 5 <= volume;
+                                            .children((0..24).map(|i| {
+                                                let on = (i + 1) * 100 / 24 <= volume;
                                                 div()
                                                     .id(gpui::ElementId::NamedInteger(
                                                         "fsvseg".into(),
                                                         i as u64,
                                                     ))
-                                                    .flex_1()
-                                                    .min_h(px(2.))
+                                                    .h(px(3.))
                                                     .w_full()
-                                                    .rounded(px(2.))
+                                                    .flex_none()
+                                                    .rounded(px(1.5))
                                                     .cursor_pointer()
                                                     .bg(if on {
                                                         rgba(0xFFFFFFFF)
@@ -1337,7 +1345,8 @@ impl AppView {
                                                         rgba(0xFFFFFF2E)
                                                     })
                                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                                        this.volume = ((i + 1) * 5).clamp(0, 100);
+                                                        this.volume =
+                                                            ((i + 1) * 100 / 24).clamp(0, 100);
                                                         this.audio_push_gain();
                                                         cx.notify();
                                                     }))
@@ -1366,12 +1375,14 @@ impl AppView {
                                     }),
                             ),
                     )
-                    // progress bar: right under the art, same width as the squircle
+                    // progress bar: right under the art, same width as the squircle,
+                    // indented past the volume strip so all three elements line up
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(6.))
+                            .ml(px(40.))
                             .w(px(art_size))
                             .child(
                                 div()

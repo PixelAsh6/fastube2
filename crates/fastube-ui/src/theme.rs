@@ -89,7 +89,7 @@ pub fn sync_kit(mode: ThemeMode, cx: &mut gpui::App) {
     gpui_kit::component::Theme::global_mut(cx).font_family = "Inter".into();
     // Input placeholders (search "Search songs, albums, artists") paint from the kit
     // theme's muted foreground: keep it readable at full weight, not washed out.
-    gpui_kit::component::Theme::global_mut(cx).muted_foreground = gpui::rgba(0xB9B2BFFF).into();
+    gpui_kit::component::Theme::global_mut(cx).muted_foreground = gpui::rgba(0xF4F1F6FF).into();
 }
 
 /// The active tokens for one frame. Built from mode + accent each render.
