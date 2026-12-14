@@ -1054,26 +1054,30 @@ impl AppView {
             .bg(rgb(0x0A080C))
             .text_color(t.fg())
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &crate::state::CloseOverlay, _, cx| {
-                if this.fs_queue {
-                    this.fs_queue = false;
-                } else {
-                    this.fullscreen = false;
-                }
-                cx.notify();
-            }))
             .on_action(
-                cx.listener(|this, _: &crate::state::ToggleFullscreen, _, cx| {
+                cx.listener(|this, _: &crate::appview::CloseOverlay, _, cx| {
+                    if this.fs_queue {
+                        this.fs_queue = false;
+                    } else {
+                        this.fullscreen = false;
+                    }
+                    cx.notify();
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::appview::ToggleFullscreen, _, cx| {
                     this.fullscreen = false;
                     this.fs_queue = false;
                     cx.notify();
                 }),
             )
-            .on_action(cx.listener(|this, _: &crate::state::ToggleFsQueue, _, cx| {
-                this.fs_queue = !this.fs_queue;
-                cx.notify();
-            }))
-            .on_action(cx.listener(|this, _: &crate::state::OpenPalette, _, cx| {
+            .on_action(
+                cx.listener(|this, _: &crate::appview::ToggleFsQueue, _, cx| {
+                    this.fs_queue = !this.fs_queue;
+                    cx.notify();
+                }),
+            )
+            .on_action(cx.listener(|this, _: &crate::appview::OpenPalette, _, cx| {
                 this.palette_open = true;
                 cx.notify();
             }))

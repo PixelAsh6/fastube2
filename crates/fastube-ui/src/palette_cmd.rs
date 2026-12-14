@@ -1605,10 +1605,8 @@ fn qr_code(url: String, token: String) -> impl IntoElement {
         Ok(qr) => qr,
         Err(_) => return div().size(px(72.)).child(""),
     };
-    let size = qr.size() as usize;
-    let grid: Vec<bool> = (0..size * size)
-        .map(|i| qr.get(i / size, i % size))
-        .collect();
+    let size = qr.size;
+    let grid: Vec<bool> = (0..size * size).map(|i| qr.data[i].value()).collect();
     // draw cells as a grid of dark squares on white
     let cell = 72.0 / size as f32;
     let mut dark = div().relative().size(px(72.)).bg(rgba(0xFFFFFFFF));
