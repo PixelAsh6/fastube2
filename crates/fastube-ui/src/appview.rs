@@ -265,6 +265,8 @@ pub struct AppView {
     pub lyrics_loading: bool,
     pub lyrics_key: Option<String>,
     pub lyrics_scroll: gpui::UniformListScrollHandle,
+    /// Last line index the fullscreen lyric pane scrolled to (skip repeat scroll calls).
+    pub fs_scroll_target: Option<usize>,
     // M7 downloads: job sender to the manager thread, events back, cached index.
     pub download_tx: Option<Sender<DownloadJob>>,
     pub download_rx: Option<Receiver<DownloadEvent>>,
@@ -495,7 +497,7 @@ impl AppView {
             history: vec![start_route],
             hist_pos: 0,
             mode: ThemeMode::Dark,
-            accent: Accent::Teal,
+            accent: Accent::Purple,
             accent_anim: None,
             folded: false,
             clock: Clock::new_paused(0., 0.),
@@ -552,6 +554,7 @@ impl AppView {
             lyrics_loading: false,
             lyrics_key: None,
             lyrics_scroll: gpui::UniformListScrollHandle::new(),
+            fs_scroll_target: None,
             download_tx: Some(download_tx),
             download_rx: Some(download_rx),
             downloads: fastube_core::downloads::load_index(),
@@ -2350,8 +2353,9 @@ impl AppView {
 
     /// Plays a single song with radio-style autoplay after it (song cards, search).
     pub fn play_from_meta(&mut self, meta: &fastube_core::TrackMeta) {
-        if meta.playlist_id.is_some() {
-            // Collections open their page instead of playing.
+        // A song row (mixes carry both a videoId and a mix playlistId) always plays its
+        // song; only true collections (no videoId) open their page instead.
+        if meta.id.is_empty() && meta.playlist_id.is_some() {
             if let Some(pid) = meta.playlist_id.clone() {
                 self.open_playlist(pid);
             }
@@ -2513,11 +2517,26 @@ impl AppView {
                 self.pin_output(name, slot, clear);
             }
             MenuAction::PickOption { slot, value } => {
-                if slot == 0 {
-                    let mut settings = fastube_core::Settings::load();
-                    settings.start_page = value.clone();
-                    let _ = settings.save();
-                    self.toast(format!("Start page: {value} (applies after a restart)"));
+                match slot {
+                    0 => {
+                        let mut settings = fastube_core::Settings::load();
+                        settings.start_page = value.clone();
+                        let _ = settings.save();
+                        self.toast(format!("Start page: {value} (applies after a restart)"));
+                    }
+                    // Sound tab: the output-device dropdown (slot mirrors the only
+                    // consumer; devices need a live engine switch, not a saved string).
+                    1 => {
+                        let Some(eng) = self.audio.as_ref() else {
+                            self.toast("No audio engine");
+                            return;
+                        };
+                        match eng.switch_device_by_name(&value) {
+                            Ok(()) => self.toast(format!("Output: {value}")),
+                            Err(e) => self.toast(format!("Switch failed: {e}")),
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -2589,26 +2608,21 @@ impl AppView {
         n
     }
 
-    /// Background results must render without any input: a 200ms foreground tick drains
-    /// the worker channels and requests a frame only when something arrived. Idle keeps
-    /// zero frames.
+    /// Background results must render without any input: a 200ms tick invalidates the
+    /// view; the render pass drains the worker channels. Draining inside an async entity
+    /// update panics when an input dispatch already holds the entity borrow (RefCell
+    /// already borrowed, seen in the wild at the 200ms tick), so this tick only calls
+    /// App::notify, which never touches the entity.
     pub fn arm_wake(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
+        let id = cx.entity_id();
+        cx.spawn(async move |_this, cx| {
             loop {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(200))
                     .await;
-                let alive = this
-                    .update(cx, |this, cx| {
-                        let n = this.drain_all();
-                        if n > 0 {
-                            cx.notify();
-                        }
-                    })
-                    .is_ok();
-                if !alive {
-                    break;
-                }
+                // AsyncApp::update runs the closure on the App context (no entity
+                // borrow involved), so this cannot collide with a render.
+                cx.update(|cx| cx.notify(id));
             }
         })
         .detach();
@@ -2720,6 +2734,9 @@ fn track_label(path: &std::path::Path) -> String {
 
 impl Render for AppView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Draining here is the safe side of arm_wake: this borrow is legitimate (we ARE
+        // the render), and results land in state before elements read them.
+        self.drain_all();
         let t = self.theme();
 
         // Top-bar search: Enter runs a YouTube Music search (same as the palette).
@@ -2756,8 +2773,12 @@ impl Render for AppView {
         }
 
         // Restored session: fetch the account name + photo once (sign-in path refetches).
+        // Library too, or the sidebar playlist list stays empty until Library is visited.
         if self.signed_in && self.account_photo.is_none() && self.account_rx.is_none() {
             self.fetch_account();
+        }
+        if self.signed_in && self.library_feed.is_none() && self.library_rx.is_none() {
+            self.fetch_library();
         }
         self.seed_local_queue();
         self.prefetch_page_covers();
@@ -2796,7 +2817,7 @@ impl Render for AppView {
             for _ in 0..hotkey_fires {
                 self.switch_output_ab();
             }
-            return self.fullscreen_view(cx).into_any_element();
+            return self.fullscreen_view(window, cx).into_any_element();
         }
 
         let root = div()

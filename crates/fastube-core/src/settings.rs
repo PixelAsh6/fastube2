@@ -39,7 +39,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             dark_theme: true,
-            accent_name: "Teal".into(),
+            accent_name: "Purple".into(),
             volume: 1.0,
             muted: false,
             transition_style: "EqualPower".into(),

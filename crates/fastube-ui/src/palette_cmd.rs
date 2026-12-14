@@ -836,6 +836,113 @@ impl AppView {
             ("lin", "Linear", Style::Linear),
             ("smart", "Smart fade", Style::SmartFade),
         ];
+        let style_pills = div().flex().items_center().gap(px(8.)).children(
+            styles
+                .iter()
+                .enumerate()
+                .map(|(si, (_, label, style))| {
+                    let (label, style) = (*label, *style);
+                    let on = tr.style == style;
+                    div()
+                        .id(ElementId::NamedInteger("tr-style".into(), si as u64))
+                        .cursor_pointer()
+                        .px(px(12.))
+                        .py(px(5.))
+                        .rounded(px(14.))
+                        .text_size(px(12.))
+                        .border_1()
+                        .border_color(t.line())
+                        .when(on, |s| {
+                            s.bg(t.accent_a())
+                                .text_color(rgb(0x101014))
+                                .font_weight(FontWeight::SEMIBOLD)
+                        })
+                        .when(!on, |s| s.bg(t.raised()).text_color(t.fg2()))
+                        .hover(move |s| s.bg(t.hover()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let mut next = this.transition;
+                            next.style = style;
+                            this.set_transition(next);
+                            this.toast(format!("Transition: {label} (next track switch)"));
+                            cx.notify();
+                        }))
+                        .child(label.to_string())
+                })
+                .collect::<Vec<_>>(),
+        );
+        let length_bar = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .id("xfade-bar")
+                    .w(px(240.))
+                    .h(px(6.))
+                    .rounded(px(3.))
+                    .bg(rgba(0xFFFFFF22))
+                    .relative()
+                    .child(
+                        div()
+                            .h_full()
+                            .rounded(px(3.))
+                            .bg(t.accent_a())
+                            .w(relative((tr.seconds / 12.0) as f32)),
+                    )
+                    .child(
+                        div().absolute().inset_0().flex().children(
+                            (0..24)
+                                .map(|i| {
+                                    div()
+                                        .id(ElementId::NamedInteger("xfseg".into(), i))
+                                        .flex_1()
+                                        .h_full()
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let mut next = this.transition;
+                                            next.seconds = (i as f64 + 1.0) * 0.5;
+                                            this.set_transition(next);
+                                            cx.notify();
+                                        }))
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(t.fg2())
+                    .child(format!("{:.1} s", tr.seconds)),
+            );
+        let smart_pill = div()
+            .id("smartsw")
+            .cursor_pointer()
+            .px(px(12.))
+            .py(px(5.))
+            .rounded(px(14.))
+            .text_size(px(12.))
+            .border_1()
+            .border_color(t.line())
+            .when(tr.smart_switch, |s| {
+                s.bg(t.accent_a())
+                    .text_color(rgb(0x101014))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .when(!tr.smart_switch, |s| s.bg(t.raised()).text_color(t.fg2()))
+            .on_click(cx.listener(|this, _, _, cx| {
+                let mut next = this.transition;
+                next.smart_switch = !next.smart_switch;
+                this.set_transition(next);
+                this.toast(if next.smart_switch {
+                    "Smart switch ON: fade starts where the music ends"
+                } else {
+                    "Smart switch OFF: fixed-length fades"
+                });
+                cx.notify();
+            }))
+            .child(if tr.smart_switch { "On" } else { "Off" });
+
         div()
             .flex()
             .flex_col()
@@ -846,170 +953,31 @@ impl AppView {
                     .text_color(t.fg3())
                     .child("Settings > Playback"),
             )
-            // transition style pills
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .text_color(t.fg())
-                            .child("Transition"),
-                    )
-                    .children(
-                        styles
-                            .iter()
-                            .enumerate()
-                            .map(|(si, (id, label, style))| {
-                                let (id, label, style) = (*id, *label, *style);
-                                let _ = id;
-                                let on = tr.style == style;
-                                div()
-                                    .id(ElementId::NamedInteger("tr-style".into(), si as u64))
-                                    .cursor_pointer()
-                                    .px(px(12.))
-                                    .py(px(5.))
-                                    .rounded(px(14.))
-                                    .text_size(px(12.))
-                                    .border_1()
-                                    .border_color(t.line())
-                                    .when(on, |s| {
-                                        s.bg(t.accent_a())
-                                            .text_color(rgb(0x101014))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                    })
-                                    .when(!on, |s| s.bg(t.raised()).text_color(t.fg2()))
-                                    .hover(move |s| s.bg(t.hover()))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let mut next = this.transition;
-                                        next.style = style;
-                                        this.set_transition(next);
-                                        this.toast(format!(
-                                            "Transition: {label} (next track switch)"
-                                        ));
-                                        cx.notify();
-                                    }))
-                                    .child(label.to_string())
-                            })
-                            .collect::<Vec<_>>(),
-                    ),
-            )
-            // crossfade length: 24 click segments of 0.5 s over 0-12 s
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(div().text_size(px(13.5)).text_color(t.fg()).child("Length"))
-                    .child(
-                        div()
-                            .id("xfade-bar")
-                            .w(px(240.))
-                            .h(px(6.))
-                            .rounded(px(3.))
-                            .bg(rgba(0xFFFFFF22))
-                            .relative()
-                            .child(
-                                div()
-                                    .h_full()
-                                    .rounded(px(3.))
-                                    .bg(t.accent_a())
-                                    .w(relative((tr.seconds / 12.0) as f32)),
-                            )
-                            .child(
-                                div().absolute().inset_0().flex().children(
-                                    (0..24)
-                                        .map(|i| {
-                                            div()
-                                                .id(ElementId::NamedInteger("xfseg".into(), i))
-                                                .flex_1()
-                                                .h_full()
-                                                .cursor_pointer()
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    let mut next = this.transition;
-                                                    next.seconds = (i as f64 + 1.0) * 0.5;
-                                                    this.set_transition(next);
-                                                    cx.notify();
-                                                }))
-                                        })
-                                        .collect::<Vec<_>>(),
-                                ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(t.fg2())
-                            .child(format!("{:.1} s", tr.seconds)),
-                    ),
-            )
-            // smart switch toggle
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .text_color(t.fg())
-                            .child("Smart switch"),
-                    )
-                    .child(
-                        div()
-                            .id("smartsw")
-                            .cursor_pointer()
-                            .px(px(12.))
-                            .py(px(5.))
-                            .rounded(px(14.))
-                            .text_size(px(12.))
-                            .border_1()
-                            .border_color(t.line())
-                            .when(tr.smart_switch, |s| {
-                                s.bg(t.accent_a())
-                                    .text_color(rgb(0x101014))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .when(!tr.smart_switch, |s| s.bg(t.raised()).text_color(t.fg2()))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let mut next = this.transition;
-                                next.smart_switch = !next.smart_switch;
-                                this.set_transition(next);
-                                this.toast(if next.smart_switch {
-                                    "Smart switch ON: fade starts where the music ends"
-                                } else {
-                                    "Smart switch OFF: fixed-length fades"
-                                });
-                                cx.notify();
-                            }))
-                            .child(if tr.smart_switch { "On" } else { "Off" }),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(t.fg3())
-                            .child("Starts the fade at the audible end of the track"),
-                    ),
-            )
-            // quick switch mirror (read-only)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .text_color(t.fg())
-                            .child("Quick switch"),
-                    )
-                    .child(div().text_size(px(12.5)).text_color(t.fg2()).child(format!(
-                        "A: {}    B: {}    (Shift+Down flips)",
-                        self.device_pins[0].as_deref().unwrap_or("-"),
-                        self.device_pins[1].as_deref().unwrap_or("-"),
-                    ))),
+                self.setting_card(
+                    "Transition",
+                    vec![
+                        self.setting_row(
+                            "Crossfade style",
+                            "How track changes blend.",
+                            style_pills.into_any_element(),
+                        )
+                        .into_any_element(),
+                        self.setting_row(
+                            "Crossfade length",
+                            "Up to 12 seconds; 0 means switch at the track boundary.",
+                            length_bar.into_any_element(),
+                        )
+                        .into_any_element(),
+                        self.setting_row(
+                            "Smart switch",
+                            "Starts the fade at the audible end of the track.",
+                            smart_pill.into_any_element(),
+                        )
+                        .into_any_element(),
+                    ],
+                )
+                .into_any_element(),
             )
     }
 
@@ -1022,86 +990,64 @@ impl AppView {
             .and_then(|e| e.output_devices().ok())
             .map(|list| list.into_iter().map(|d| (d.name, d.is_default)).collect())
             .unwrap_or_default();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(14.))
+        // Dropdown shows the running default when nothing was switched this session.
+        let current = self
+            .audio
+            .as_ref()
+            .and_then(|e| e.output_devices().ok())
+            .and_then(|list| list.into_iter().find(|d| d.is_default))
+            .map(|d| d.name)
+            .unwrap_or_else(|| "Windows default".into());
+        let options: Vec<String> = outputs.iter().map(|(n, _)| n.clone()).collect();
+
+        let device_control = if outputs.is_empty() {
+            div()
+                .text_size(px(12.5))
+                .text_color(t.fg3())
+                .child("No output devices found")
+                .into_any_element()
+        } else {
+            self.dropdown_control(current, options, 1, cx)
+                .into_any_element()
+        };
+
+        div().flex().flex_col().gap(px(14.))
+            .child(div().text_size(px(13.)).text_color(t.fg3()).child("Settings > Sound"))
             .child(
-                div()
-                    .text_size(px(13.))
-                    .text_color(t.fg3())
-                    .child("Settings > Sound"),
+                self.setting_card(
+                    "Output",
+                    vec![
+                        self.setting_row(
+                            "Output device",
+                            "Where FasTUBE plays sound.",
+                            device_control,
+                        )
+                        .into_any_element(),
+                    ],
+                )
+                .into_any_element(),
             )
             .child(
-                div()
-                    .text_size(px(13.5))
-                    .text_color(t.fg())
-                    .child("Output devices"),
-            )
-            .child(if outputs.is_empty() {
-                div()
-                    .text_size(px(13.))
-                    .text_color(t.fg3())
-                    .child("Launch with --file for audio (no engine this run).")
-                    .into_any_element()
-            } else {
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .children(
-                        outputs
-                            .iter()
-                            .enumerate()
-                            .map(|(i, (name, is_default))| {
-                                let name_click = name.clone();
-                                div()
-                                    .id(ElementId::NamedInteger("snddev".into(), i as u64))
-                                    .cursor_pointer()
-                                    .px(px(10.))
-                                    .py(px(7.))
-                                    .rounded(px(8.))
-                                    .text_size(px(12.5))
-                                    .text_color(t.fg2())
-                                    .hover(move |s| s.bg(t.hover()).text_color(t.fg()))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let Some(eng) = this.audio.as_ref() else {
-                                            this.toast("No audio engine");
-                                            cx.notify();
-                                            return;
-                                        };
-                                        match eng.switch_device_by_name(&name_click) {
-                                            Ok(()) => this.toast(format!("Output: {name_click}")),
-                                            Err(e) => this.toast(format!("Switch failed: {e}")),
-                                        }
-                                        cx.notify();
-                                    }))
-                                    .child(if *is_default {
-                                        format!("{name}  (default)")
-                                    } else {
-                                        name.clone()
-                                    })
-                            })
-                            .collect::<Vec<_>>(),
-                    )
-                    .into_any_element()
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .child(
-                        div()
-                            .text_size(px(13.5))
-                            .text_color(t.fg())
-                            .child("Quick switch"),
-                    )
-                    .child(div().text_size(px(12.5)).text_color(t.fg2()).child(format!(
-                        "A: {}    B: {}    (Shift+Down flips)",
-                        self.device_pins[0].as_deref().unwrap_or("-"),
-                        self.device_pins[1].as_deref().unwrap_or("-"),
-                    ))),
+                self.setting_card(
+                    "Quick switch",
+                    vec![
+                        self.setting_row(
+                            "Pinned outputs",
+                            "Shift+Down flips between them. Right-click a device in the devices popup to pin it.",
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(t.fg2())
+                                .child(format!(
+                                    "A: {}   B: {}",
+                                    self.device_pins[0].as_deref().unwrap_or("-"),
+                                    self.device_pins[1].as_deref().unwrap_or("-"),
+                                ))
+                                .into_any_element(),
+                        )
+                        .into_any_element(),
+                    ],
+                )
+                .into_any_element(),
             )
     }
 

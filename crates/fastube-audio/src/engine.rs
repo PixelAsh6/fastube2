@@ -397,8 +397,14 @@ fn open_stream_at(
         // Fade path: blend the incoming ring over the outgoing one.
         let fade = sh.fade.try_lock().ok().and_then(|mut g| g.take());
         if let Some(mut f) = fade {
-            let cf = sh.clock.frames();
+            let mut cf = sh.clock.frames();
             if cf >= f.start_frame && sh.clock.playing() {
+                // Crossfade begins here: the shared clock restarts so the UI position
+                // tracks the INCOMING track from 0 (the old clock kept counting across
+                // the swap, showing 5:09 into a 3:12 song). Re-anchor the fade to 0.
+                sh.clock.reset();
+                f.start_frame = 0;
+                cf = 0;
                 fade_scratch.resize(data.len(), 0.0);
                 sh.feeds[f.b_slot].pop_into(&mut fade_scratch);
                 let ch = ch as usize;

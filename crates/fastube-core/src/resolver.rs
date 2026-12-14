@@ -13,7 +13,6 @@ const CACHE_TTL_SECS: u64 = 30 * 60;
 
 pub struct Resolver {
     solver: Solver,
-    ejs_failures: std::sync::atomic::AtomicU32,
     cache: std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, StreamInfo)>>,
 }
 
@@ -21,7 +20,6 @@ impl Resolver {
     pub fn start() -> Result<Self, String> {
         Ok(Self {
             solver: Solver::start()?,
-            ejs_failures: std::sync::atomic::AtomicU32::new(0),
             cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
     }
@@ -53,21 +51,13 @@ impl Resolver {
     }
 
     fn resolve_uncached(&self, video_id: &str) -> Result<StreamInfo, String> {
-        let fallback_due = self.ejs_failures.load(std::sync::atomic::Ordering::Relaxed) >= 2;
-        if fallback_due {
-            eprintln!("resolver: fallback trip active, using yt-dlp for {video_id}");
-            return self.via_ytdlp(video_id);
-        }
-
+        // Per-track fallback: visionOS (direct itag download) -> yt-dlp. A track the
+        // innertube family rejects never poisons later tracks; the old permanent trip
+        // (2 failures -> everything yt-dlp) made playback hang ~60s per song.
         match self.via_hls(video_id) {
             Ok(info) => Ok(info),
             Err(e) => {
-                eprintln!("resolver: HLS path failed for {video_id}: {e}");
-                let fails = self
-                    .ejs_failures
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                    + 1;
-                eprintln!("resolver: EJS-family failure {fails}/2");
+                eprintln!("resolver: innertube path failed for {video_id}: {e}");
                 self.via_ytdlp(video_id)
             }
         }

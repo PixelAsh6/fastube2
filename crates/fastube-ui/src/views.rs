@@ -85,7 +85,7 @@ impl AppView {
         let grad = linear_gradient(
             180.,
             linear_color_stop(t.accent_a(), 0.),
-            linear_color_stop(darken(self.accent.pair_rgb().1, 0.85), 1.),
+            linear_color_stop(darken(self.accent_rgb().1, 0.85), 1.),
         );
         div()
             .w(px(w))
@@ -479,13 +479,14 @@ impl AppView {
                     .gap(px(10.))
                     .px(px(14.))
                     .rounded(px(21.))
-                    .bg(rgba(0xFFFFFF14))
-                    .child(ic("search", 17., t.fg3()))
+                    .bg(rgba(0xFFFFFF80))
+                    .child(ic("search", 17., t.fg()))
                     .child(
                         gpui_kit::component::input::Input::new(&self.search)
                             .appearance(false)
                             .h_full()
-                            .flex_1(),
+                            .flex_1()
+                            .text_color(t.fg()),
                     )
                     .when(!query.is_empty(), |pill| {
                         pill.child(
@@ -1128,11 +1129,37 @@ impl AppView {
             })
     }
 }
-
 // ---------- M6 fullscreen (F toggles, Q shows the queue column, Esc returns) ----------
+// Layout: 3% inset all around, 30% song column / 70% lyrics; with Q open the song column
+// shrinks to 25%, the lyrics to 55% and a 20% queue panel slides in. Art is always a
+// squircle (CoverFill), the progress bar sits under the art at the same width, the
+// controls under it, the volume slider (with %) left of the art at art height. Lyrics
+// show ~5-7 rows, the singing line is the SECOND visible one (first row at song start),
+// stop advancing once the tail fits on screen, and word timings drive a karaoke fill.
+
+/// Click-to-seek handler shared by the fullscreen progress segments and lyric rows.
+fn fs_seek(
+    view: &gpui::Entity<AppView>,
+    frac: f64,
+) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
+    let view = view.clone();
+    move |_, _, app| {
+        view.update(app, |this, cx| {
+            this.audio_seek_frac(frac);
+            cx.notify();
+        });
+    }
+}
+
+const FS_LINE_H: f32 = 150.0;
 
 impl AppView {
-    pub fn fullscreen_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub fn fullscreen_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        use gpui::ObjectFit;
         let t = self.theme();
         let (title, artist) = self.now_playing_label();
         let (pos, dur) = self.audio_pos_dur();
@@ -1141,7 +1168,13 @@ impl AppView {
         } else {
             "play"
         };
-        let art = self.current_cover();
+        let volume = self.volume;
+        let shuffle_on = self.shuffle;
+        let repeat = self.repeat_mode;
+        let vw = f32::from(window.viewport_size().width).max(640.);
+        let vh = f32::from(window.viewport_size().height).max(400.);
+        let pad = vw * 0.03;
+
         let lyrics = self.lyrics.clone();
         let synced = lyrics.as_ref().map(|l| l.synced).unwrap_or(false);
         let pos_active = lyrics.as_ref().and_then(|l| {
@@ -1149,40 +1182,82 @@ impl AppView {
                 .iter()
                 .position(|line| line.start <= pos && line.end.is_none_or(|end| pos < end))
         });
-        let lyric_rows: Vec<(String, f64)> = lyrics
-            .as_ref()
-            .map(|l| {
-                l.lines
-                    .iter()
-                    .map(|line| (line.text.clone(), line.start))
-                    .collect()
-            })
-            .unwrap_or_default();
+
+        // Scroll policy: song start keeps row 0 on top; the active line otherwise parks
+        // as the SECOND row; once the remaining tail fits the pane, stop scrolling and
+        // only move the highlight.
+        let line_count = lyrics.as_ref().map(|l| l.lines.len()).unwrap_or(0);
+        let visible_rows = (((vh - pad * 2.0) / FS_LINE_H).floor().max(3.)) as usize;
+        let scroll_target = match pos_active {
+            None => None,
+            Some(0) => Some(0),
+            Some(i) if i + visible_rows.saturating_sub(2) >= line_count => None,
+            Some(i) => Some(i - 1),
+        };
+        if let Some(target) = scroll_target
+            && self.fs_scroll_target != Some(target)
+        {
+            self.fs_scroll_target = Some(target);
+            if target == 0 {
+                self.lyrics_scroll
+                    .scroll_to_item(0, gpui::ScrollStrategy::Top);
+            } else {
+                self.lyrics_scroll
+                    .scroll_to_item_strict(target, gpui::ScrollStrategy::Top);
+            }
+        }
+        if scroll_target.is_none() && self.fs_scroll_target.is_some() {
+            self.fs_scroll_target = None;
+        }
+
         let instrumental = lyrics.as_ref().map(|l| l.instrumental).unwrap_or(false);
         let lyric_loading = self.lyrics_loading;
 
-        // Queue column data (the real queue, not just local files).
+        // Queue panel data.
         let q_title = title.clone();
         let q_idx = self.queue_idx;
-        let q_rows: Vec<String> = self
+        let q_rows: Vec<(String, String)> = self
             .queue
             .iter()
-            .map(|t| {
-                if t.artist.is_empty() {
-                    t.title.clone()
+            .map(|tr| {
+                let sub = if tr.artist.is_empty() {
+                    String::new()
                 } else {
-                    format!("{} \u{2022} {}", t.title, t.artist)
-                }
+                    tr.artist.clone()
+                };
+                (tr.title.clone(), sub)
             })
             .collect();
         let q_len = q_rows.len();
+
+        // Song column: 30% (25% with the queue open); art square fits what remains.
+        let col_w = vw * if self.fs_queue { 0.25 } else { 0.30 };
+        let vol_w = 72.0_f32;
+        let art = self.current_cover();
+        let art_size = (col_w - vol_w - pad * 0.5).min(vh * 0.42).max(220.);
         let view = cx.entity();
+
+        // Karaoke words for the active line (empty when no word timings).
+        let active_words = pos_active.and_then(|i| {
+            lyrics
+                .as_ref()
+                .map(|l| l.lines[i].words.clone())
+                .filter(|w| !w.is_empty())
+        });
+
+        let grad = linear_gradient(
+            165.,
+            linear_color_stop(darken(t.accent_a_rgb, 0.55), 0.),
+            linear_color_stop(rgb(0x0A080C), 1.),
+        );
 
         div()
             .id("fs-root")
             .size_full()
             .flex()
-            .bg(rgb(0x0A080C))
+            .gap(px(pad))
+            .p(px(pad))
+            .bg(grad)
             .text_color(t.fg())
             .track_focus(&self.focus)
             .on_action(
@@ -1212,28 +1287,233 @@ impl AppView {
                 this.palette_open = true;
                 cx.notify();
             }))
-            // left column: art + transport
+            // ---- song column ----
             .child(
                 div()
+                    .w(px(col_w))
+                    .flex_none()
+                    .h_full()
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(22.))
-                    .p(px(48.))
-                    .child(match art {
-                        Some(img) => gpui::img(crate::art::source(img))
-                            .max_h(px(420.))
-                            .max_w(px(420.))
-                            .rounded(px(16.))
-                            .overflow_hidden()
-                            .into_any_element(),
-                        None => div()
-                            .size(px(320.))
-                            .rounded(px(16.))
-                            .bg(rgb(0x16131A))
-                            .into_any_element(),
-                    })
+                    .gap(px(26.))
+                    // art row: volume slider left of the squircle, same height
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(18.))
+                            .child(
+                                // vertical volume: 20 segments, top = 100%
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .id("fs-vol")
+                                            .h(px(art_size))
+                                            .w(px(34.))
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(3.))
+                                            .children((0..20).rev().map(|i| {
+                                                let on = (i + 1) * 5 <= volume;
+                                                div()
+                                                    .id(gpui::ElementId::NamedInteger(
+                                                        "fsvseg".into(),
+                                                        i as u64,
+                                                    ))
+                                                    .flex_1()
+                                                    .min_h(px(2.))
+                                                    .w_full()
+                                                    .rounded(px(2.))
+                                                    .cursor_pointer()
+                                                    .bg(if on {
+                                                        rgba(0xFFFFFFFF)
+                                                    } else {
+                                                        rgba(0xFFFFFF2E)
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.volume = ((i + 1) * 5).clamp(0, 100);
+                                                        this.audio_push_gain();
+                                                        cx.notify();
+                                                    }))
+                                            })),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(t.fg2())
+                                            .child(format!("{volume}%")),
+                                    ),
+                            )
+                            .child(
+                                // the squircle: always square, art cropped to fill
+                                div()
+                                    .size(px(art_size))
+                                    .rounded(px(art_size * 0.09))
+                                    .overflow_hidden()
+                                    .bg(rgb(0x16131A))
+                                    .child(match art.clone() {
+                                        Some(img) => gpui::img(crate::art::source(img))
+                                            .size_full()
+                                            .object_fit(ObjectFit::Cover)
+                                            .into_any_element(),
+                                        None => div().size_full().into_any_element(),
+                                    }),
+                            ),
+                    )
+                    // progress bar: right under the art, same width as the squircle
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .w(px(art_size))
+                            .child(
+                                div()
+                                    .id("fs-seek")
+                                    .relative()
+                                    .h(px(6.))
+                                    .rounded(px(3.))
+                                    .bg(rgba(0xFFFFFF22))
+                                    .child(div().h_full().rounded(px(3.)).bg(t.accent_a()).w(
+                                        relative(
+                                            (if dur > 0.0 {
+                                                (pos / dur).clamp(0.0, 1.0)
+                                            } else {
+                                                0.0
+                                            }) as f32,
+                                        ),
+                                    ))
+                                    .child(
+                                        div().absolute().inset_0().flex().children(
+                                            (0..24)
+                                                .map(|i| {
+                                                    let frac = (i as f64 + 1.0) / 24.0;
+                                                    div()
+                                                        .id(gpui::ElementId::NamedInteger(
+                                                            "fsseg".into(),
+                                                            i,
+                                                        ))
+                                                        .flex_1()
+                                                        .h_full()
+                                                        .cursor_pointer()
+                                                        .on_click(fs_seek(&view, frac))
+                                                })
+                                                .collect::<Vec<_>>(),
+                                        ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_between()
+                                    .text_size(px(12.))
+                                    .text_color(t.fg2())
+                                    .child(fmt_secs(pos.min(dur)))
+                                    .child(fmt_secs(dur)),
+                            ),
+                    )
+                    // controls under the progress bar
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(22.))
+                            .child(
+                                div()
+                                    .id("fs-shuffle")
+                                    .cursor_pointer()
+                                    .p(px(8.))
+                                    .rounded(px(10.))
+                                    .hover(|s| s.bg(rgba(0xFFFFFF26)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.shuffle = !this.shuffle;
+                                        cx.notify();
+                                    }))
+                                    .child(ic(
+                                        "shuffle",
+                                        18.,
+                                        if shuffle_on {
+                                            t.accent_a()
+                                        } else {
+                                            rgba(0xFFFFFFB4)
+                                        },
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .id("fs-prev")
+                                    .cursor_pointer()
+                                    .p(px(8.))
+                                    .rounded(px(10.))
+                                    .hover(|s| s.bg(rgba(0xFFFFFF26)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.audio_prev();
+                                        cx.notify();
+                                    }))
+                                    .child(ic("skip-back", 24., rgba(0xFFFFFFE6))),
+                            )
+                            .child(
+                                div()
+                                    .id("fs-play")
+                                    .cursor_pointer()
+                                    .size(px(64.))
+                                    .rounded_full()
+                                    .bg(rgb(0xFFFFFF))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .hover(|s| s.opacity(0.92))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.audio_toggle();
+                                        cx.notify();
+                                    }))
+                                    .child(ic(play_icon, 24., rgba(0x111111FF))),
+                            )
+                            .child(
+                                div()
+                                    .id("fs-next")
+                                    .cursor_pointer()
+                                    .p(px(8.))
+                                    .rounded(px(10.))
+                                    .hover(|s| s.bg(rgba(0xFFFFFF26)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.audio_next();
+                                        cx.notify();
+                                    }))
+                                    .child(ic("skip-fwd", 24., rgba(0xFFFFFFE6))),
+                            )
+                            .child(
+                                div()
+                                    .id("fs-repeat")
+                                    .cursor_pointer()
+                                    .p(px(8.))
+                                    .rounded(px(10.))
+                                    .hover(|s| s.bg(rgba(0xFFFFFF26)))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.cycle_repeat();
+                                        cx.notify();
+                                    }))
+                                    .child(ic(
+                                        if repeat == crate::appview::RepeatMode::One {
+                                            "repeat-1"
+                                        } else {
+                                            "repeat"
+                                        },
+                                        18.,
+                                        if repeat == crate::appview::RepeatMode::Off {
+                                            rgba(0xFFFFFFB4)
+                                        } else {
+                                            t.accent_a()
+                                        },
+                                    )),
+                            ),
+                    )
                     .child(
                         div()
                             .flex()
@@ -1246,172 +1526,72 @@ impl AppView {
                                     .font_family("Figtree")
                                     .font_weight(FontWeight::BOLD)
                                     .truncate()
-                                    .max_w(px(560.))
+                                    .max_w(px(art_size + vol_w))
                                     .child(title),
                             )
                             .child(div().text_size(px(15.)).text_color(t.fg2()).child(artist)),
-                    )
-                    .child(
-                        // seek bar: 24 click segments (same pattern as the volume bar)
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(4.))
-                            .w(px(520.))
-                            .child(
-                                div()
-                                    .id("fs-seek")
-                                    .relative()
-                                    .h(px(6.))
-                                    .rounded(px(3.))
-                                    .bg(rgba(0xFFFFFF22))
-                                    .child(div().h_full().rounded(px(3.)).bg(t.accent_a()).w(
-                                        relative((if dur > 0.0 { pos / dur } else { 0.0 }) as f32),
-                                    ))
-                                    .child(
-                                        div().absolute().inset_0().flex().children(
-                                            (0..24)
-                                                .map(|i| {
-                                                    let view = view.clone();
-                                                    let frac = (i as f64 + 1.0) / 24.0;
-                                                    div()
-                                                        .id(gpui::ElementId::NamedInteger(
-                                                            "fsseg".into(),
-                                                            i,
-                                                        ))
-                                                        .flex_1()
-                                                        .h_full()
-                                                        .cursor_pointer()
-                                                        .on_click(move |_, _, app| {
-                                                            let view = view.clone();
-                                                            view.update(app, |this, cx| {
-                                                                this.audio_seek_frac(frac);
-                                                                cx.notify();
-                                                            });
-                                                        })
-                                                })
-                                                .collect::<Vec<_>>(),
-                                        ),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_between()
-                                    .text_size(px(12.))
-                                    .text_color(t.fg3())
-                                    .child(fmt_secs(pos))
-                                    .child(fmt_secs(dur)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(26.))
-                            .child(
-                                div()
-                                    .id("fs-prev")
-                                    .cursor_pointer()
-                                    .p(px(10.))
-                                    .rounded(px(10.))
-                                    .text_color(rgba(0xFFFFFFE6))
-                                    .hover(|s| s.bg(rgba(0xFFFFFF26)).text_color(rgb(0xFFFFFF)))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.audio_prev();
-                                        cx.notify();
-                                    }))
-                                    .child(ic("skip-back", 22., rgba(0xFFFFFFE6))),
-                            )
-                            .child(
-                                div()
-                                    .id("fs-play")
-                                    .cursor_pointer()
-                                    .size(px(64.))
-                                    .rounded_full()
-                                    .bg(rgb(0xFFFFFF))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_color(rgb(0x111111))
-                                    .hover(|s| s.opacity(0.92))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.audio_toggle();
-                                        cx.notify();
-                                    }))
-                                    .child(ic(play_icon, 24., rgba(0x111111FF))),
-                            )
-                            .child(
-                                div()
-                                    .id("fs-next")
-                                    .cursor_pointer()
-                                    .p(px(10.))
-                                    .rounded(px(10.))
-                                    .text_color(rgba(0xFFFFFFE6))
-                                    .hover(|s| s.bg(rgba(0xFFFFFF26)).text_color(rgb(0xFFFFFF)))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.audio_next();
-                                        cx.notify();
-                                    }))
-                                    .child(ic("skip-fwd", 22., rgba(0xFFFFFFE6))),
-                            ),
                     ),
             )
-            // right column: lyrics (Q animates the queue in as a third column)
+            // ---- lyrics column: ~5-7 rows, active line second from the top ----
             .child(if synced {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .border_l_1()
-                    .border_color(rgba(0xFFFFFF14))
-                    .p(px(40.))
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .children(
-                        lyric_rows
-                            .iter()
-                            .enumerate()
-                            .map(|(i, (text, start))| {
-                                let active = Some(i) == pos_active;
-                                let view = view.clone();
-                                let text = text.clone();
-                                let start = *start;
-                                div()
-                                    .id(gpui::ElementId::NamedInteger("fslyr".into(), i as u64))
-                                    .cursor_pointer()
-                                    .py(px(6.))
-                                    .when(active, |s| {
-                                        s.text_color(rgb(0xFFFFFF))
-                                            .text_size(px(26.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                    })
-                                    .when(!active, |s| {
-                                        s.text_color(rgba(0xB9B2BF77)).text_size(px(18.))
-                                    })
-                                    .on_click(move |_, _, app| {
-                                        let view = view.clone();
-                                        view.update(app, |this, cx| {
-                                            let (_, dur) = this.audio_pos_dur();
-                                            if dur > 0.0 {
-                                                this.audio_seek_frac(start / dur);
-                                            }
-                                            cx.notify();
-                                        });
-                                    })
-                                    .child(text)
-                            })
-                            .collect::<Vec<_>>(),
-                    )
+                gpui::uniform_list("fs-lyrics", line_count, move |range, _, _| {
+                    let Some(l) = lyrics.as_ref() else {
+                        return Vec::new();
+                    };
+                    range
+                        .clone()
+                        .filter(|&i| i < l.lines.len())
+                        .map(|i| {
+                            let line = &l.lines[i];
+                            let active = Some(i) == pos_active;
+                            let words = if active { active_words.clone() } else { None };
+                            let row = div()
+                                .id(gpui::ElementId::NamedInteger("fslyr".into(), i as u64))
+                                .h(px(FS_LINE_H))
+                                .flex()
+                                .flex_col()
+                                .justify_center()
+                                .cursor_pointer()
+                                .on_click(fs_seek(&view, line.start))
+                                .when(active, |s| {
+                                    s.text_color(rgb(0xFFFFFF))
+                                        .text_size(px(34.))
+                                        .font_weight(FontWeight::BOLD)
+                                })
+                                .when(!active, |s| {
+                                    s.text_color(rgba(0xC9C2CF59)).text_size(px(24.))
+                                });
+                            let row = match words {
+                                Some(wrds) => {
+                                    row.child(div().flex().flex_wrap().gap_x(px(10.)).children(
+                                        wrds.iter().map(|w| {
+                                            let sung = pos >= w.start;
+                                            div()
+                                                .text_color(if sung {
+                                                    rgb(0xFFFFFF)
+                                                } else {
+                                                    rgba(0xC9C2CF55)
+                                                })
+                                                .child(w.text.clone())
+                                        }),
+                                    ))
+                                }
+                                None => row.child(line.text.clone()),
+                            };
+                            row.into_any_element()
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .track_scroll(&self.lyrics_scroll)
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .into_any_element()
             } else {
                 div()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .border_l_1()
-                    .border_color(rgba(0xFFFFFF14))
-                    .p(px(40.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1427,17 +1607,19 @@ impl AppView {
                                 "No lyrics found for this track."
                             }),
                     )
+                    .into_any_element()
             })
+            // ---- queue panel: rounded glass column, 20% of the width ----
             .when(self.fs_queue, |s| {
                 s.child(
                     div()
                         .id("fs-queue")
-                        .w(px(320.))
+                        .w(px(vw * 0.20))
                         .flex_none()
                         .h_full()
-                        .border_l_1()
-                        .border_color(rgba(0xFFFFFF14))
-                        .p(px(20.))
+                        .rounded(px(18.))
+                        .bg(rgba(0x0A080C33))
+                        .p(px(18.))
                         .flex()
                         .flex_col()
                         .overflow_y_scroll()
@@ -1457,14 +1639,31 @@ impl AppView {
                                 .pb(px(10.))
                                 .child(q_title),
                         )
-                        .children((q_idx + 1..q_len).map(|i| {
-                            let label = q_rows[i].clone();
+                        .children((q_idx..q_len).map(|i| {
+                            let (t_text, sub) = q_rows[i].clone();
+                            let current = i == q_idx;
                             div()
-                                .text_size(px(12.5))
-                                .text_color(rgba(0xB9B2BFFF))
-                                .truncate()
-                                .py(px(5.))
-                                .child(label)
+                                .id(gpui::ElementId::NamedInteger("fsq".into(), i as u64))
+                                .cursor_pointer()
+                                .py(px(6.))
+                                .when(current, |r| r.text_color(t.accent_a()))
+                                .when(!current, |r| r.text_color(rgba(0xB9B2BFFF)))
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .truncate()
+                                        .child(t_text),
+                                )
+                                .when(!sub.is_empty(), |r| {
+                                    r.child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(rgba(0xB9B2BF99))
+                                            .truncate()
+                                            .child(sub),
+                                    )
+                                })
                         })),
                 )
             })
