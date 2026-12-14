@@ -629,7 +629,7 @@ fn parse_playlist(id: &str, value: &serde_json::Value) -> crate::models::Playlis
     else {
         return page;
     };
-    append_shelf_rows(&shelf, &mut page.tracks);
+    append_shelf_rows(shelf, &mut page.tracks);
     // Follow continuation pages; albums are single-page, mixes never end (cap them).
     let cap: usize = if id.contains("MPREb") {
         1
@@ -642,7 +642,7 @@ fn parse_playlist(id: &str, value: &serde_json::Value) -> crate::models::Playlis
         .pointer("/continuations/0/nextContinuationData/continuation")
         .and_then(|v| v.as_str())
         .map(String::from)
-        .or_else(|| next_grid_token(&shelf));
+        .or_else(|| next_grid_token(shelf));
     while let Some(t) = token {
         if page.tracks.len() >= cap {
             break;
@@ -688,12 +688,13 @@ fn parse_playlist(id: &str, value: &serde_json::Value) -> crate::models::Playlis
 }
 
 /// Header + first shelf only, no network: tests run this on captured fixtures.
+#[cfg(test)]
 fn parse_playlist_offline(id: &str, value: &serde_json::Value) -> crate::models::PlaylistPage {
     let mut page = parse_playlist_header(id, value);
     if let Some(shelf) = find_renderer(value, "musicPlaylistShelfRenderer")
         .or_else(|| find_renderer(value, "musicShelfRenderer"))
     {
-        append_shelf_rows(&shelf, &mut page.tracks);
+        append_shelf_rows(shelf, &mut page.tracks);
         page.total_duration_secs = page.tracks.iter().filter_map(|t| t.duration_secs).sum();
     }
     page
