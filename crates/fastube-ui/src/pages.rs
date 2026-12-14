@@ -1111,13 +1111,18 @@ impl AppView {
                                         .child(meta_line),
                                 )
                             })
-                            .when_some(pl_desc.filter(|d| !d.is_empty()), |col, desc| {
+                            .when_some(pl_desc.filter(|d| !d.is_empty()), |col, mut desc| {
+                                if desc.chars().count() > 180 {
+                                    desc = format!(
+                                        "{}...",
+                                        desc.chars().take(180).collect::<String>()
+                                    );
+                                }
                                 col.child(
                                     div()
                                         .text_size(px(13.5))
                                         .text_color(t.fg2())
                                         .max_w(px(560.))
-                                        .line_limit(2)
                                         .child(desc),
                                 )
                             }),

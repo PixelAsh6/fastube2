@@ -469,16 +469,23 @@ impl AppView {
                     )
                     .child(
                         div().flex_1().min_h_0().flex().child(nav).child(
-                            div().flex_1().min_w_0().overflow_y_scroll().child(
-                                div()
-                                    .max_w(px(760.))
-                                    .mx_auto()
-                                    .p(px(32.))
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(24.))
-                                    .child(body),
-                            ),
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_y_scroll()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .max_w(px(760.))
+                                        .w_full()
+                                        .p(px(32.))
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(24.))
+                                        .child(body),
+                                ),
                         ),
                     ),
             )
