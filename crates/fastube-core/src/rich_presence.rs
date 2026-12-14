@@ -117,18 +117,15 @@ pub fn start_worker(client_id: String) -> Result<Sender<PresenceEvent>, String> 
         .name("fastube-rpc".into())
         .spawn(move || {
             let mut nonce: u64 = 1;
-            loop {
-                match rx.recv() {
-                    Ok(event) => match event {
-                        PresenceEvent::Clear => {
-                            // Discord clears presence when the pipe closes; drop it.
-                            continue;
-                        }
-                        PresenceEvent::Update(update) => {
-                            send_update(&client_id, &mut nonce, &update);
-                        }
-                    },
-                    Err(_) => break, // UI dropped the sender: worker exits.
+            // Recv error = UI dropped the sender: worker exits.
+            while let Ok(event) = rx.recv() {
+                match event {
+                    PresenceEvent::Clear => {
+                        // Discord clears presence when the pipe closes; drop it.
+                    }
+                    PresenceEvent::Update(update) => {
+                        send_update(&client_id, &mut nonce, &update);
+                    }
                 }
             }
         })
