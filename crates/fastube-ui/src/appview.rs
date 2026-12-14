@@ -100,6 +100,9 @@ pub struct AppView {
     pub search_results: Option<Vec<SearchHit>>,
     pub feed_tx: Option<Sender<FeedEvent>>,
     pub feed_rx: Option<Receiver<FeedEvent>>,
+    /// Explore tab data; fetched lazily on first visit, per-fetch receiver.
+    pub explore_feed: Option<Vec<FeedSection>>,
+    pub explore_rx: Option<Receiver<FeedEvent>>,
     pub home_feed: Option<Vec<FeedSection>>,
     pub playlist_tx: Option<Sender<PlaylistEvent>>,
     pub playlist_rx: Option<Receiver<PlaylistEvent>>,
@@ -351,6 +354,8 @@ impl AppView {
             feed_tx: Some(feed_tx),
             feed_rx: Some(feed_rx),
             home_feed: None,
+            explore_feed: None,
+            explore_rx: None,
             playlist_tx: Some(playlist_tx),
             playlist_rx: Some(playlist_rx),
             playlist_page: None,
@@ -670,6 +675,90 @@ impl AppView {
                 }
             })
             .ok();
+    }
+
+    /// Explore tab: fetch once per session (re-fetch after sign-in for personalization).
+    pub fn fetch_explore(&mut self) {
+        if self.explore_feed.is_some() || self.explore_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<FeedEvent>();
+        self.explore_rx = Some(rx);
+        std::thread::Builder::new()
+            .name("fastube-explore".into())
+            .spawn(move || match fastube_core::innertube::browse_explore() {
+                Ok(sections) => {
+                    let mut cover_budget = 15usize;
+                    let out: Vec<FeedSection> = sections
+                        .into_iter()
+                        .map(|section| {
+                            let items: Vec<FeedItem> = section
+                                .items
+                                .into_iter()
+                                .take(10)
+                                .map(|meta| {
+                                    let bytes = if cover_budget > 0 {
+                                        meta.cover_url
+                                            .as_deref()
+                                            .and_then(fastube_core::images::fetch_cover)
+                                    } else {
+                                        None
+                                    };
+                                    if bytes.is_some() {
+                                        cover_budget -= 1;
+                                    }
+                                    (meta, bytes)
+                                })
+                                .collect();
+                            (section.title, items)
+                        })
+                        .collect();
+                    tx.send(Ok(out)).ok();
+                }
+                Err(e) => {
+                    tx.send(Err(e)).ok();
+                }
+            })
+            .ok();
+    }
+
+    fn drain_explore_events(&mut self) {
+        let Some(rx) = self.explore_rx.take() else {
+            return;
+        };
+        let mut events = Vec::new();
+        let mut finished = false;
+        loop {
+            match rx.try_recv() {
+                Ok(ev) => events.push(ev),
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    finished = true;
+                    break;
+                }
+            }
+        }
+        for ev in events {
+            match ev {
+                Ok(sections) => {
+                    for (_, items) in &sections {
+                        for (meta, bytes) in items {
+                            if let (Some(url), Some(bytes)) = (meta.cover_url.as_deref(), bytes) {
+                                self.art.store_url_bytes(url, bytes);
+                            }
+                        }
+                    }
+                    self.explore_feed = Some(sections);
+                }
+                Err(e) => {
+                    eprintln!("explore feed unavailable: {e}");
+                }
+            }
+        }
+        // Thread still running: keep the receiver for the next frame.
+        if !finished {
+            self.explore_rx = Some(rx);
+        }
     }
 
     /// Drains the home feed into render state.
@@ -1532,10 +1621,11 @@ impl AppView {
                 Ok(true) => {
                     self.signed_in = true;
                     self.toast("Signed in to YouTube");
-                    // User-private content becomes fetchable now.
-                    if self.library_feed.is_none() {
-                        self.fetch_library();
-                    }
+                    // Everything user-private changes with the session: refresh it all.
+                    self.fetch_library();
+                    self.fetch_home_feed();
+                    self.explore_feed = None;
+                    self.fetch_explore();
                 }
                 Ok(false) => {} // window closed without a session
                 Err(e) => self.toast(format!("Sign in failed: {e}")),
@@ -1838,6 +1928,9 @@ impl AppView {
         {
             self.fetch_library();
         }
+        if route == Route::Explore {
+            self.fetch_explore();
+        }
         history_push(&mut self.history, &mut self.hist_pos, route);
     }
 
@@ -2067,6 +2160,7 @@ impl Render for AppView {
             // Catalog channels still drain while fullscreen (covers/lyrics arrive live).
             self.drain_search_events();
             self.drain_feed_events();
+            self.drain_explore_events();
             self.drain_playlist_events();
             self.drain_cover_events();
             self.drain_signin_events();

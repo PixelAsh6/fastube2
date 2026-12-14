@@ -173,6 +173,16 @@ pub fn browse_home() -> Result<Vec<crate::models::HomeSection>, String> {
     Ok(parse_home(&value))
 }
 
+/// Explore tab: new releases, moods and charts (same carousel shapes as home).
+pub fn browse_explore() -> Result<Vec<crate::models::HomeSection>, String> {
+    let body = serde_json::json!({
+        "browseId": "FEmusic_explore",
+        "context": context(),
+    });
+    let value = post("browse", &body)?;
+    Ok(parse_home(&value))
+}
+
 /// Signed-in library landing: the user's playlists / albums / artists as carousels
 /// (same renderer shapes as the home feed, so the parser is shared).
 pub fn browse_library() -> Result<Vec<crate::models::HomeSection>, String> {

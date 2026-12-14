@@ -27,3 +27,4 @@ desktop.ini
 reference/
 tools/bin/
 *.log
+dist/

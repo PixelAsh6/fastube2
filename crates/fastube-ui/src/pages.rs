@@ -374,29 +374,38 @@ impl AppView {
     }
 
     pub fn explore(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let moods = div().flex().flex_wrap().gap(px(6.)).children(
+            MOODS
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    let mood = m.to_string();
+                    let on = cx.listener(move |this, _, _, cx| {
+                        this.search_youtube(mood.clone());
+                        cx.notify();
+                    });
+                    self.mood_chip(i, m, Box::new(on))
+                })
+                .collect::<Vec<_>>(),
+        );
+        let body = match self.explore_feed.as_ref() {
+            Some(sections) if !sections.is_empty() => {
+                self.feed_sections_from(sections, cx).into_any_element()
+            }
+            _ => div()
+                .text_size(px(13.))
+                .text_color(self.theme().fg3())
+                .child("Loading the explore feed...")
+                .into_any_element(),
+        };
         div()
             .p(px(24.))
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(self.section_title("New releases"))
             .child(self.section_title("Moods"))
-            .child(
-                div().flex().flex_wrap().gap(px(6.)).children(
-                    MOODS
-                        .iter()
-                        .enumerate()
-                        .map(|(i, m)| {
-                            let mood = m.to_string();
-                            let on = cx.listener(move |this, _, _, cx| {
-                                this.search_youtube(mood.clone());
-                                cx.notify();
-                            });
-                            self.mood_chip(i, m, Box::new(on))
-                        })
-                        .collect::<Vec<_>>(),
-                ),
-            )
+            .child(moods)
+            .child(body)
     }
 
     pub fn library(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
