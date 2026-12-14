@@ -3,6 +3,7 @@
 
 use crate::appview::AppView;
 use crate::state::{MOODS, Route};
+use crate::views::ic;
 use gpui::prelude::*;
 use gpui::{
     Context, ElementId, FontWeight, IntoElement, Styled, Window, div, px, rgb, rgba, uniform_list,
@@ -185,45 +186,137 @@ impl AppView {
             .flex_col()
             .gap(px(12.))
             .child(div().flex().flex_wrap().gap(px(8.)).children(chips))
-            .child(match self.home_feed.as_ref() {
-                Some(sections) if !sections.is_empty() => self.feed_sections(cx).into_any_element(),
-                _ => div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.))
-                    .child(self.section_title("All time most listened"))
-                    .child(self.local_tile_row(0, 5, cx))
-                    .child(self.section_title("Discover mix"))
-                    .child(self.local_tile_row(5, 10, cx))
-                    .into_any_element(),
+            .child({
+                let sections = self.home_feed.clone().unwrap_or_default();
+                if !sections.is_empty() {
+                    self.feed_sections_from(&sections, cx).into_any_element()
+                } else {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .child(self.section_title("All time most listened"))
+                        .child(self.local_tile_row(0, 5, cx))
+                        .child(self.section_title("Discover mix"))
+                        .child(self.local_tile_row(5, 10, cx))
+                        .into_any_element()
+                }
             })
     }
 
-    /// Real home feed: one wrapped tile row per carousel section from WEB_REMIX.
-    fn feed_sections(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let sections = self.home_feed.clone().unwrap_or_default();
-        self.feed_sections_from(&sections, cx)
-    }
-
-    /// The same carousel row renderer over any section list (home feed, library feed).
+    /// Section list renderer: Cards shelves become single-row carousels with arrows,
+    /// Rows shelves become 4-column compact grids (ytm-rs layout rules).
     fn feed_sections_from(
-        &self,
+        &mut self,
         sections: &[crate::appview::FeedSection],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let mut rows = Vec::new();
         for section in sections {
-            rows.push(self.feed_section_row(&section.title, &section.items, cx));
+            rows.push(self.feed_section_row(section, cx));
         }
-        div().flex().flex_col().gap(px(14.)).children(rows)
+        div().flex().flex_col().gap(px(26.)).children(rows)
     }
 
     fn feed_section_row(
-        &self,
-        title: &str,
-        items: &[crate::appview::FeedItem],
+        &mut self,
+        section: &crate::appview::FeedSection,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let t = self.theme();
+        // header: strapline above the 24px title; arrows on Cards shelves
+        let mut header = div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .when_some(section.strapline.clone(), |col, strap| {
+                col.child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.fg3())
+                        .child(strap.to_uppercase()),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(self.section_title_box(&section.title)),
+            );
+        let items = section.items.clone();
+        let kind = section.kind;
+        let key = section.title.clone();
+        if let crate::models::ShelfKind::Rows(per) = kind {
+            // compact multi-column grid (Song mixes / Covers and remixes shape)
+            let per = (per.max(2)) as usize;
+            let mut columns: Vec<gpui::AnyElement> = Vec::new();
+            for (ci, group) in items.chunks(per).enumerate() {
+                let mut col = div().flex().flex_col().w(px(372.)).flex_none();
+                for (ri, meta) in group.iter().enumerate() {
+                    col = col.child(self.grid_row(meta, ci * per + ri, cx));
+                }
+                columns.push(col.into_any_element());
+            }
+            return div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .child(header)
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(16.))
+                        .flex_wrap()
+                        .items_start()
+                        .children(columns),
+                )
+                .into_any_element();
+        }
+        // Cards carousel: single scrollable row + arrow paging
+        let handle = self
+            .carousel_handles
+            .entry(key)
+            .or_insert_with(gpui::ScrollHandle::new)
+            .clone();
+        let left_handle = handle.clone();
+        let right_handle = handle.clone();
+        header = header.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .child(
+                    div()
+                        .id(gpui::ElementId::NamedInteger("car-left".into(), 0))
+                        .cursor_pointer()
+                        .p(px(4.))
+                        .rounded(px(6.))
+                        .text_color(t.fg2())
+                        .hover(move |s| s.bg(gpui::rgba(0xFFFFFF1A)))
+                        .on_click(move |_, _, _| {
+                            let off = left_handle.offset();
+                            left_handle
+                                .set_offset(gpui::point(px((off.x.0 - 900.0).max(0.0)), px(0.)));
+                        })
+                        .child(ic("chev-left", 18., t.fg2())),
+                )
+                .child(
+                    div()
+                        .id(gpui::ElementId::NamedInteger("car-right".into(), 0))
+                        .cursor_pointer()
+                        .p(px(4.))
+                        .rounded(px(6.))
+                        .text_color(t.fg2())
+                        .hover(move |s| s.bg(gpui::rgba(0xFFFFFF1A)))
+                        .on_click(move |_, _, _| {
+                            let off = right_handle.offset();
+                            right_handle.set_offset(gpui::point(px(off.x.0 + 900.0), px(0.)));
+                        })
+                        .child(ic("chev-right", 18., t.fg2())),
+                ),
+        );
         let mut tiles = Vec::new();
         for (i, meta) in items.iter().enumerate() {
             tiles.push(self.feed_tile(meta, i, cx));
@@ -231,16 +324,99 @@ impl AppView {
         div()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .child(self.section_title_box(title))
+            .gap(px(12.))
+            .child(header)
             .child(
                 div()
-                    .flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap(px(12.))
-                    .children(tiles),
+                    .overflow_x_scroll()
+                    .track_scroll(&handle)
+                    .child(div().flex().gap(px(18.)).pr(px(24.)).children(tiles)),
             )
+            .into_any_element()
+    }
+
+    /// One compact grid row (40px thumb + title/line2, ytm-rs track_row shape).
+    fn grid_row(
+        &self,
+        meta: &fastube_core::TrackMeta,
+        i: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let t = self.theme();
+        let id = meta.id.clone();
+        let pid = meta.playlist_id.clone();
+        let full_meta = meta.clone();
+        let art = meta
+            .cover_url
+            .as_deref()
+            .and_then(|u| self.art.get_by_key(u));
+        let on = cx.listener(move |this, _, _, cx| {
+            if let Some(pid) = &pid {
+                this.open_playlist(pid.clone());
+            } else if id.is_empty() {
+                this.toast("Not playable");
+            } else {
+                this.play_from_meta(&full_meta);
+            }
+            cx.notify();
+        });
+        div()
+            .id(gpui::ElementId::NamedInteger("grow".into(), i as u64))
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .py(px(6.))
+            .pr(px(8.))
+            .rounded(px(6.))
+            .hover(move |s| s.bg(gpui::rgba(0xFFFFFF12)))
+            .on_click(on)
+            .child(match art {
+                Some(img) => gpui::img(crate::art::source(img))
+                    .size(px(40.))
+                    .flex_none()
+                    .rounded(px(5.))
+                    .overflow_hidden()
+                    .into_any_element(),
+                None => div()
+                    .size(px(40.))
+                    .flex_none()
+                    .rounded(px(5.))
+                    .bg(rgb(0x0F3B52))
+                    .into_any_element(),
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(14.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.fg())
+                            .truncate()
+                            .child(meta.title.clone()),
+                    )
+                    .when(!meta.artist.is_empty(), |col| {
+                        col.child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(t.fg2())
+                                .truncate()
+                                .child(meta.artist.clone()),
+                        )
+                    }),
+            )
+            .when_some(meta.duration_secs.filter(|d| *d > 0.0), |row, secs| {
+                row.child(
+                    div()
+                        .text_size(px(13.))
+                        .text_color(t.fg3())
+                        .child(crate::views::fmt_secs(secs)),
+                )
+            })
     }
 
     fn feed_tile(
@@ -413,15 +589,39 @@ impl AppView {
                 })
                 .collect::<Vec<_>>(),
         );
-        let body = match self.explore_feed.as_ref() {
-            Some(sections) if !sections.is_empty() => {
-                self.feed_sections_from(sections, cx).into_any_element()
-            }
-            _ => div()
+        let mood_links: Vec<gpui::AnyElement> = self
+            .explore_moods
+            .iter()
+            .enumerate()
+            .map(|(i, link)| {
+                let label = link.label.clone();
+                let params = link.params.clone();
+                let on = cx.listener(move |this, _, _, cx| {
+                    this.fetch_mood_category(params.clone());
+                    cx.notify();
+                });
+                self.mood_chip(i, label, Box::new(on)).into_any_element()
+            })
+            .collect();
+        let mood_row = if mood_links.is_empty() {
+            moods.into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(6.))
+                .children(mood_links)
+                .into_any_element()
+        };
+        let sections = self.explore_feed.clone().unwrap_or_default();
+        let body = if !sections.is_empty() {
+            self.feed_sections_from(&sections, cx).into_any_element()
+        } else {
+            div()
                 .text_size(px(13.))
                 .text_color(self.theme().fg3())
                 .child("Loading the explore feed...")
-                .into_any_element(),
+                .into_any_element()
         };
         div()
             .p(px(24.))
@@ -429,7 +629,7 @@ impl AppView {
             .flex_col()
             .gap(px(12.))
             .child(self.section_title("Moods"))
-            .child(moods)
+            .child(mood_row)
             .child(body)
     }
 
@@ -556,23 +756,23 @@ impl AppView {
                 div().into_any_element()
             })
             .when(self.library_tab == 0, |page| {
-                page.child(match self.library_feed.as_ref() {
-                Some(sections) if !sections.is_empty() => {
-                    self.feed_sections_from(sections, cx).into_any_element()
-                }
-                _ => {
-                    let hint = if signed_in {
-                        "Loading your library..."
+                page.child({
+                    let sections = self.library_feed.clone().unwrap_or_default();
+                    if !sections.is_empty() {
+                        self.feed_sections_from(&sections, cx).into_any_element()
                     } else {
-                        "Sign in (Settings > Account) to see your playlists, liked songs and more."
-                    };
-                    div()
-                        .text_size(px(13.))
-                        .text_color(t.fg3())
-                        .child(hint)
-                        .into_any_element()
-                }
-            })
+                        let hint = if signed_in {
+                            "Loading your library..."
+                        } else {
+                            "Sign in (Settings > Account) to see your playlists, liked songs and more."
+                        };
+                        div()
+                            .text_size(px(13.))
+                            .text_color(t.fg3())
+                            .child(hint)
+                            .into_any_element()
+                    }
+                })
             })
     }
 

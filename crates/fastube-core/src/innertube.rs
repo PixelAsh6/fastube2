@@ -312,6 +312,17 @@ pub fn browse_new_releases() -> Result<crate::models::HomeSection, String> {
     })
 }
 
+/// A mood/genre category page (opened from the moods grid params).
+pub fn browse_mood_category(params: &str) -> Result<Vec<crate::models::HomeSection>, String> {
+    let body = serde_json::json!({
+        "browseId": "FEmusic_moods_and_genres_category",
+        "params": params,
+        "context": context(),
+    });
+    let value = post("browse", &body)?;
+    Ok(parse_home_sections(&value))
+}
+
 /// Explore: Moods & genres button grid (label + browse params per button).
 pub fn browse_moods() -> Result<Vec<crate::models::MoodLink>, String> {
     let body = serde_json::json!({

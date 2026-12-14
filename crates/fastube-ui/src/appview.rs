@@ -79,6 +79,15 @@ pub type FeedItem = fastube_core::TrackMeta;
 pub type FeedSection = fastube_core::models::HomeSection;
 /// Home feed payload: the API chip cloud + shelf sections.
 pub type FeedEvent = Result<(Vec<fastube_core::models::MoodChip>, Vec<FeedSection>), String>;
+/// Explore payloads arrive as plain tuples from three parallel workers.
+pub type ExploreEvent = (Vec<FeedSection>, Vec<fastube_core::models::MoodLink>);
+
+#[derive(Clone, Copy)]
+enum ExploreJob {
+    Charts,
+    NewReleases,
+    Moods,
+}
 pub type PlaylistEvent = Result<fastube_core::PlaylistPage, String>;
 /// Ok(true) = signed in, Ok(false) = cancelled, Err = helper failed.
 pub type SigninEvent = Result<bool, String>;
@@ -149,9 +158,13 @@ pub struct AppView {
     pub feed_rx: Option<Receiver<FeedEvent>>,
     /// Explore tab data; fetched lazily on first visit, per-fetch receiver.
     pub explore_feed: Option<Vec<FeedSection>>,
-    pub explore_rx: Option<Receiver<FeedEvent>>,
+    pub explore_rx: Option<Receiver<ExploreEvent>>,
     /// The API chip cloud of the current home feed (re-browses home on click).
     pub home_chips: Vec<fastube_core::models::MoodChip>,
+    /// Explore moods & genres buttons (label + browse params).
+    pub explore_moods: Vec<fastube_core::models::MoodLink>,
+    /// Horizontal scroll handles for the home card carousels (arrow paging).
+    carousel_handles: std::collections::HashMap<String, gpui::ScrollHandle>,
     /// The signed-in saved playlists (sidebar list, "Owner - N tracks" lines).
     pub saved_playlists: Vec<fastube_core::TrackMeta>,
     /// Google account display name + avatar URL (corner cluster photo).
@@ -431,6 +444,8 @@ impl AppView {
             feed_rx: Some(feed_rx),
             home_feed: None,
             home_chips: Vec::new(),
+            explore_moods: Vec::new(),
+            carousel_handles: std::collections::HashMap::new(),
             explore_feed: None,
             explore_rx: None,
             saved_playlists: Vec::new(),
@@ -743,24 +758,60 @@ impl AppView {
             .ok();
     }
 
-    /// Explore tab: fetch once per session (re-fetch after sign-in for personalization).
+    /// Explore tab: charts + new releases + moods fetched in parallel (ytm-rs shape).
     pub fn fetch_explore(&mut self) {
         if self.explore_feed.is_some() || self.explore_rx.is_some() {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel::<FeedEvent>();
+        let (tx, rx) = std::sync::mpsc::channel::<ExploreEvent>();
+        self.explore_rx = Some(rx);
+        for job in [
+            ExploreJob::Charts,
+            ExploreJob::NewReleases,
+            ExploreJob::Moods,
+        ] {
+            let tx = tx.clone();
+            std::thread::Builder::new()
+                .name("fastube-explore".into())
+                .spawn(move || match job {
+                    ExploreJob::Charts => {
+                        let out = fastube_core::innertube::browse_charts().unwrap_or_default();
+                        tx.send((out, Vec::new())).ok();
+                    }
+                    ExploreJob::NewReleases => {
+                        let out = match fastube_core::innertube::browse_new_releases() {
+                            Ok(section) => vec![section],
+                            Err(_) => Vec::new(),
+                        };
+                        tx.send((out, Vec::new())).ok();
+                    }
+                    ExploreJob::Moods => {
+                        let out = fastube_core::innertube::browse_moods().unwrap_or_default();
+                        tx.send((Vec::new(), out)).ok();
+                    }
+                })
+                .ok();
+        }
+    }
+
+    /// A mood/genre category page fills the explore feed.
+    pub fn fetch_mood_category(&mut self, params: String) {
+        if self.explore_rx.is_some() {
+            return;
+        }
+        self.explore_feed = None;
+        self.explore_moods = Vec::new();
+        let (tx, rx) = std::sync::mpsc::channel::<ExploreEvent>();
         self.explore_rx = Some(rx);
         std::thread::Builder::new()
-            .name("fastube-explore".into())
-            .spawn(move || match fastube_core::innertube::browse_explore() {
-                Ok(sections) => {
-                    tx.send(Ok((Vec::new(), sections))).ok();
-                }
-                Err(e) => {
-                    tx.send(Err(e)).ok();
-                }
+            .name("fastube-mood".into())
+            .spawn(move || {
+                let out =
+                    fastube_core::innertube::browse_mood_category(&params).unwrap_or_default();
+                tx.send((out, Vec::new())).ok();
             })
             .ok();
+        self.toast("Loading the mood page...");
     }
 
     fn drain_explore_events(&mut self) -> usize {
@@ -781,14 +832,14 @@ impl AppView {
         }
 
         let count = events.len();
-        for ev in events {
-            match ev {
-                Ok((_, sections)) => {
-                    self.explore_feed = Some(sections);
-                }
-                Err(e) => {
-                    eprintln!("explore feed unavailable: {e}");
-                }
+        for (sections, moods) in events {
+            if !moods.is_empty() {
+                self.explore_moods = moods;
+            }
+            if !sections.is_empty() {
+                self.explore_feed
+                    .get_or_insert_with(Vec::new)
+                    .extend(sections);
             }
         }
         // Thread still running: keep the receiver for the next frame.
