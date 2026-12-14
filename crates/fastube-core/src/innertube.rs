@@ -478,7 +478,7 @@ fn parse_radio(value: &serde_json::Value) -> (Vec<crate::models::TrackMeta>, Opt
         }
     }
     let token = panel
-        .pointer("/continuations/0/nextRadioContinuationData/continuation")
+        .and_then(|p| p.pointer("/continuations/0/nextRadioContinuationData/continuation"))
         .and_then(|v| v.as_str())
         .map(String::from);
     (out, token)
@@ -668,7 +668,7 @@ fn parse_playlist(id: &str, value: &serde_json::Value) -> crate::models::Playlis
         let Some(rows) = rows else {
             break;
         };
-        for row in &rows {
+        for row in rows.as_array().into_iter().flatten() {
             if let Some(track) = row
                 .get("musicResponsiveListItemRenderer")
                 .and_then(row_from_list_item)
@@ -1159,6 +1159,7 @@ fn parse_search(value: &serde_json::Value) -> SearchResults {
                 duration_secs: duration,
                 cover_url: cover,
                 playlist_id: None,
+                ..Default::default()
             };
             if !top_done {
                 results.top = Some(meta.clone());

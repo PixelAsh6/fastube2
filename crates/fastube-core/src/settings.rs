@@ -55,6 +55,9 @@ impl Default for Settings {
             lastfm_api_secret: String::new(),
             lastfm_enabled: false,
             close_to_tray: true,
+            autoplay: true,
+            queue_open: false,
+            start_page: "Home".to_string(),
         }
     }
 }
