@@ -314,11 +314,8 @@ impl AppView {
             party_room_code: None,
             guest: None,
             guest_last_video: None,
-            invite_input: {
-                let state =
-                    cx.new(|cx| InputState::new(window, cx).placeholder("Paste a party invite id"));
-                state
-            },
+            invite_input: cx
+                .new(|cx| InputState::new(window, cx).placeholder("Paste a party invite id")),
             fullscreen: false,
             fs_queue: false,
             playlist_loading: false,

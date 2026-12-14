@@ -144,6 +144,7 @@ mod tests {
             Frame::Snapshot {
                 video_id: "abc".into(),
                 playing: true,
+                position_secs: 1.0,
                 duration_secs: 200.0,
                 title: "Song".into(),
                 artist: "Artist".into(),
