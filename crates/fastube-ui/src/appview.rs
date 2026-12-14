@@ -234,7 +234,7 @@ pub struct AppView {
     /// Explore moods & genres buttons (label + browse params).
     pub explore_moods: Vec<fastube_core::models::MoodLink>,
     /// Horizontal scroll handles for the home card carousels (arrow paging).
-    carousel_handles: std::collections::HashMap<String, gpui::ScrollHandle>,
+    pub carousel_handles: std::collections::HashMap<String, gpui::ScrollHandle>,
     /// The signed-in saved playlists (sidebar list, "Owner - N tracks" lines).
     pub saved_playlists: Vec<fastube_core::TrackMeta>,
     /// Google account display name + avatar URL (corner cluster photo).
@@ -245,6 +245,8 @@ pub struct AppView {
     pending_covers: std::collections::HashSet<String>,
     /// Open context menu (playlist page rows and headers).
     pub menu: Option<MenuState>,
+    /// Playlist row sort (client-side).
+    pub playlist_sort: SortMode,
     /// Settings search input (filters the nav in the full-window settings).
     pub settings_search: Entity<InputState>,
     pub home_feed: Option<Vec<FeedSection>>,
@@ -2396,7 +2398,7 @@ impl AppView {
         start: usize,
         source: String,
     ) {
-        self.play_queue(Self::queue_from_metas(&metas), start, source);
+        self.play_queue(queue_from_metas(&metas), start, source);
     }
 
     /// Plays whatever sits at queue_idx now (stream resolves async, local opens sync).

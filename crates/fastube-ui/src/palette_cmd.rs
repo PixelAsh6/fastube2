@@ -309,6 +309,7 @@ impl AppView {
         let tab = self.settings_tab.min(tabs.len() - 1);
         let current = tabs[tab].1;
         let mut nav = div()
+            .id("set-nav")
             .w(px(236.))
             .flex_none()
             .h_full()
@@ -342,7 +343,7 @@ impl AppView {
             if !query.is_empty() && !label.to_lowercase().contains(&query) {
                 continue;
             }
-            if group != last_group {
+            if *group != last_group {
                 last_group = group;
                 nav = nav.child(
                     div()
@@ -471,6 +472,7 @@ impl AppView {
                     .child(
                         div().flex_1().min_h_0().flex().child(nav).child(
                             div()
+                                .id("set-content")
                                 .flex_1()
                                 .min_w_0()
                                 .overflow_y_scroll()
@@ -626,7 +628,7 @@ impl AppView {
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                 let pos = event.position();
                 let items = items.clone();
-                this.open_menu(pos.x.0, pos.y.0, items);
+                this.open_menu(f32::from(pos.x), f32::from(pos.y), items);
                 cx.notify();
             }))
             .child(div().flex_1().truncate().child(value))

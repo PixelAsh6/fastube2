@@ -281,6 +281,7 @@ impl AppView {
             .entry(key)
             .or_insert_with(gpui::ScrollHandle::new)
             .clone();
+        let car_id = gpui::SharedString::from(format!("car-{}", section.title));
         let left_handle = handle.clone();
         let right_handle = handle.clone();
         header = header.child(
@@ -329,6 +330,7 @@ impl AppView {
             .child(header)
             .child(
                 div()
+                    .id(car_id)
                     .overflow_x_scroll()
                     .track_scroll(&handle)
                     .child(div().flex().gap(px(18.)).pr(px(24.)).children(tiles)),
@@ -1241,8 +1243,8 @@ impl AppView {
                                 let link =
                                     format!("https://music.youtube.com/playlist?list={id_strip}");
                                 this.open_menu(
-                                    pos.x.0,
-                                    pos.y.0,
+                                    f32::from(pos.x),
+                                    f32::from(pos.y),
                                     vec![
                                         crate::appview::MenuItem {
                                             label: "Add all to queue".into(),
@@ -1520,8 +1522,8 @@ fn pl_track_row(
                     let pos = event.position();
                     menu_view.update(app, |this, cx| {
                         this.open_menu(
-                            pos.x.0,
-                            pos.y.0,
+                            f32::from(pos.x),
+                            f32::from(pos.y),
                             vec![
                                 crate::appview::MenuItem {
                                     label: "Play next".into(),
