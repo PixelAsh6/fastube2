@@ -116,13 +116,6 @@ pub struct SearchResults {
     pub top: Option<TrackMeta>,
 }
 
-/// One home-feed carousel: a titled row of playable songs / browsable playlists.
-#[derive(Clone, Debug, Default)]
-pub struct HomeSection {
-    pub title: String,
-    pub items: Vec<TrackMeta>,
-}
-
 /// A browsed playlist/album page: header + all track rows (continuations followed).
 #[derive(Clone, Debug, Default)]
 pub struct PlaylistPage {

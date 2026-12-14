@@ -623,6 +623,7 @@ fn parse_playlist_header(id: &str, value: &serde_json::Value) -> crate::models::
 }
 
 fn parse_playlist(id: &str, value: &serde_json::Value) -> crate::models::PlaylistPage {
+    let mut page = parse_playlist_header(id, value);
     let Some(shelf) = find_renderer(value, "musicPlaylistShelfRenderer")
         .or_else(|| find_renderer(value, "musicShelfRenderer"))
     else {
