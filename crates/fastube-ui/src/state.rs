@@ -29,6 +29,8 @@ pub struct Clock {
 }
 
 impl Clock {
+    /// Running clock; exercised by tests, unused by the paused-only UI path.
+    #[allow(dead_code)]
     pub fn new(dur: f64, start_at: f64) -> Self {
         Self {
             dur,
@@ -92,11 +94,6 @@ pub const MOODS: [&str; 10] = [
     "Focus",
     "Sleep",
 ];
-
-pub const NOW_PLAYING: (&str, &str) = (
-    "The Edge of the World",
-    "Dragonforce - Reaching into Infinity",
-);
 
 #[cfg(test)]
 mod tests {
