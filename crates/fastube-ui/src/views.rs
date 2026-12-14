@@ -471,8 +471,14 @@ impl AppView {
                             .child(self.cap_btn(
                                 "cap-close",
                                 "x",
-                                cx.listener(|_, _, window, _| {
-                                    window.remove_window();
+                                cx.listener(|this, _, window, _| {
+                                    // Close-to-tray: hide instead of exiting (the tray
+                                    // Show item restores). Alt+F4 still really exits.
+                                    if this.close_to_tray {
+                                        crate::tray::hide_window(this.hwnd);
+                                    } else {
+                                        window.remove_window();
+                                    }
                                 }),
                             )),
                     ),

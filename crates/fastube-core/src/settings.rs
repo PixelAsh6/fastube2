@@ -26,6 +26,7 @@ pub struct Settings {
     pub lastfm_api_key: String,
     pub lastfm_api_secret: String,
     pub lastfm_enabled: bool,
+    pub close_to_tray: bool,
 }
 
 impl Default for Settings {
@@ -47,6 +48,7 @@ impl Default for Settings {
             lastfm_api_key: String::new(),
             lastfm_api_secret: String::new(),
             lastfm_enabled: false,
+            close_to_tray: true,
         }
     }
 }

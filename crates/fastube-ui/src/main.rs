@@ -8,6 +8,7 @@ mod palette_cmd;
 mod panels;
 mod state;
 mod theme;
+mod tray;
 mod views;
 
 use appview::{AppView, WINDOW_MIN, WINDOW_START, key_bindings};

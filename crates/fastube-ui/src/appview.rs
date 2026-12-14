@@ -133,6 +133,10 @@ pub struct AppView {
     pub remote: Option<fastube_remote::RemoteHandle>,
     pub remote_snapshot_last: Option<Instant>,
     pub party_room_code: Option<String>,
+    // M10 tray: events from the tray thread (Show/Quit) + its shutdown handle.
+    pub tray_rx: Option<Receiver<crate::tray::TrayEvent>>,
+    pub tray_shutdown: Option<Sender<()>>,
+    pub close_to_tray: bool,
     // M10 integrations: Discord presence worker + Last.fm scrobbling bookkeeping.
     pub rpc_tx: Option<Sender<fastube_core::rich_presence::PresenceEvent>>,
     pub scrobble_creds: Option<fastube_core::lastfm::Credentials>,
@@ -287,6 +291,18 @@ impl AppView {
         } else {
             None
         };
+        let (tray_rx, tray_shutdown) = if settings.close_to_tray {
+            match crate::tray::start() {
+                Ok(handle) => (Some(handle.events), Some(handle.shutdown)),
+                Err(e) => {
+                    eprintln!("tray unavailable: {e}");
+                    (None, None)
+                }
+            }
+        } else {
+            (None, None)
+        };
+        let close_to_tray = settings.close_to_tray;
         let (transfer_tx, transfer_rx) = std::sync::mpsc::channel();
         let (transfer_handle_tx, transfer_handle_rx) = std::sync::mpsc::channel();
         let spotify_link =
@@ -347,6 +363,9 @@ impl AppView {
             remote: None,
             remote_snapshot_last: None,
             party_room_code: None,
+            tray_rx,
+            tray_shutdown,
+            close_to_tray,
             rpc_tx,
             scrobble_creds,
             scrobble_started_at: None,
@@ -1076,6 +1095,29 @@ impl AppView {
             let _ = handle.shutdown.send(());
             self.guest_last_video = None;
             self.toast("Left the party");
+        }
+    }
+
+    /// Tray events: Show restores the window, Quit exits for real.
+    fn drain_tray(&mut self) {
+        let Some(rx) = self.tray_rx.as_ref() else {
+            return;
+        };
+        let events: Vec<crate::tray::TrayEvent> = {
+            let mut v = Vec::new();
+            while let Ok(ev) = rx.try_recv() {
+                v.push(ev);
+            }
+            v
+        };
+        for ev in events {
+            match ev {
+                crate::tray::TrayEvent::Show => crate::tray::show_window(self.hwnd),
+                crate::tray::TrayEvent::Quit => {
+                    let _ = self.rpc_tx.take();
+                    std::process::exit(0);
+                }
+            }
         }
     }
 
@@ -2008,6 +2050,7 @@ impl Render for AppView {
         if self.guest.is_some() {
             self.drain_guest();
         }
+        self.drain_tray();
         if self.audio_active() {
             self.drain_audio_events();
             self.drain_resolve_events();
